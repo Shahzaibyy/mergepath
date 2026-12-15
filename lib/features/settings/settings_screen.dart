@@ -4,19 +4,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/widgets.dart';
-import '../store/application/entitlement_cubit.dart';
-import '../store/pro_upgrade_dialog.dart';
 import 'application/settings_cubit.dart';
 import 'data/settings_repository.dart';
 import 'how_to_play_dialog.dart';
 import 'rate_us_dialog.dart';
 
-/// 12 - Settings: sound, music, haptics toggles; Remove Ads (Pro), How to
-/// Play, Themes, Rate Us, Privacy Policy.
+/// 12 - Settings: sound, music, haptics toggles; How to Play, Themes,
+/// Rate Us, Privacy Policy.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  static const version = '1.0.0';
+  static const version = '1.1.0';
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +25,6 @@ class SettingsScreen extends StatelessWidget {
           child: BlocBuilder<SettingsCubit, AppSettings>(
             builder: (context, s) {
               final c = context.read<SettingsCubit>();
-              final isPro = context.watch<EntitlementCubit>().state.isPro;
               return ListView(
                 padding: const EdgeInsets.only(bottom: 24),
                 children: [
@@ -60,12 +57,6 @@ class SettingsScreen extends StatelessWidget {
                   _Group(
                     children: [
                       _LinkRow(
-                        icon: Icons.workspace_premium_rounded,
-                        color: t.warning,
-                        label: isPro ? 'Pro Unlocked' : 'Remove Ads / Go Pro',
-                        onTap: () => showProUpgrade(context),
-                      ),
-                      _LinkRow(
                         icon: Icons.help_rounded,
                         color: t.info,
                         label: 'How to Play',
@@ -95,7 +86,7 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Merge Path • Version $version • 100% Offline',
+                    'Merge Path • Version $version',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: t.textSecondary, fontSize: 12),
                   ),

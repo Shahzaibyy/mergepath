@@ -48,23 +48,18 @@ void main() {
 
   group('AssistPolicy', () {
     const p = AssistPolicy();
-    test('free uses, then tokens, then nothing', () {
+    test('free uses, then tokens, then a rewarded ad', () {
       expect(
-        p.quoteUndo(usedThisLevel: 0, tokens: 0, isPro: false).source,
+        p.quoteUndo(usedThisLevel: 0, tokens: 0).source,
         AssistSource.free,
       );
       expect(
-        p.quoteUndo(usedThisLevel: 3, tokens: 2, isPro: false).source,
+        p.quoteUndo(usedThisLevel: 3, tokens: 2).source,
         AssistSource.token,
       );
-      expect(
-        p.quoteUndo(usedThisLevel: 3, tokens: 0, isPro: false).available,
-        isFalse,
-      );
-      expect(
-        p.quoteHint(usedThisLevel: 99, tokens: 0, isPro: true).source,
-        AssistSource.pro,
-      );
+      final ad = p.quoteHint(usedThisLevel: 99, tokens: 0);
+      expect(ad.needsAd, isTrue);
+      expect(ad.badge, contains('AD'));
     });
 
     test('stars', () {

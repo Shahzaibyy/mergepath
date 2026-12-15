@@ -1,19 +1,21 @@
+import 'dart:math' as math;
+
 import 'package:flame/game.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_services.dart';
 import '../../../app/routes.dart';
+import '../../../core/services/haptics_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../levels/progress_cubit.dart';
 import '../../settings/application/settings_cubit.dart';
 import '../../settings/data/settings_repository.dart';
-import '../../store/application/entitlement_cubit.dart';
-import '../../store/pro_upgrade_dialog.dart';
 import '../application/game_cubit.dart';
 import '../domain/domain.dart';
 import 'flame/merge_path_game.dart';
+import 'flame/tile_component.dart';
 import 'overlays/game_over_overlay.dart';
 import 'overlays/level_complete_overlay.dart';
 import 'overlays/pause_overlay.dart';
@@ -32,7 +34,7 @@ class GameScreen extends StatelessWidget {
         sessions: services.sessions,
         scores: services.scores,
         progress: ctx.read<ProgressCubit>(),
-        isPro: () => ctx.read<EntitlementCubit>().state.isPro,
+        ads: services.ads,
         audio: services.audio,
         haptics: services.haptics,
       ),
@@ -53,9 +55,17 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
   late final MergePathGame _game = MergePathGame(
     theme: context.read<SettingsCubit>().theme,
     gridSize: _cubit.state.game.level.boardSize,
+    goal: _cubit.state.game.level.goal,
     commands: _cubit.commands,
     onMoveRequested: _cubit.move,
     onReady: _cubit.attach,
+    onMergeLanded: _cubit.mergeLanded,
+    onDragCue: (cue) => _cubit.dragCue(switch (cue) {
+      DragCue.pickUp => HapticCue.pickUp,
+      DragCue.armed => HapticCue.armed,
+      DragCue.disarmed => HapticCue.disarmed,
+      DragCue.blocked => HapticCue.blocked,
+    }),
   );
 
   @override
@@ -86,23 +96,13 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
   }
 
   Future<void> _onUndo() async {
-    final ok = await _cubit.undo();
-    if (!ok && mounted && _cubit.state.game.canUndo) {
-      await showProUpgrade(context);
-    }
+    final r = await _cubit.undo();
+    if (mounted) showAssistOutcome(context, r, what: 'undo');
   }
 
   Future<void> _onHint() async {
-    if (!_cubit.state.hintQuote.available) {
-      await showProUpgrade(context);
-      return;
-    }
-    final m = await _cubit.hint();
-    if (m == null && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('No helpful move found.')));
-    }
+    final r = await _cubit.hint();
+    if (mounted) showAssistOutcome(context, r, what: 'hint');
   }
 
   @override
@@ -145,6 +145,11 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                             level: g.level,
                             onPause: () => _cubit.setPaused(true),
                           ),
+                          const SizedBox(height: 12),
+                          _GoalProgress(
+                            maxTile: g.board.maxValue,
+                            goal: g.level.goal,
+                          ),
                           const Spacer(),
                           Row(
                             children: [
@@ -152,6 +157,8 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                                 label: 'Score',
                                 value: formatNumber(g.score),
                               ),
+                              const SizedBox(width: 8),
+                              _ComboChip(combo: g.combo),
                               const Spacer(),
                               _DifficultyPill(difficulty: g.level.difficulty),
                             ],
@@ -260,13 +267,6 @@ class _TopBar extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         RoundIconButton(
-          icon: Icons.refresh_rounded,
-          tooltip: 'Restart',
-          iconColor: t.danger,
-          onPressed: () => context.read<GameCubit>().restart(),
-        ),
-        const SizedBox(width: 8),
-        RoundIconButton(
           icon: Icons.home_rounded,
           tooltip: 'Home',
           onPressed: () =>
@@ -297,6 +297,104 @@ class _DifficultyPill extends StatelessWidget {
           fontWeight: FontWeight.w900,
         ),
       ),
+    );
+  }
+}
+
+/// Shows a short message after Undo / Hint when nothing happened.
+void showAssistOutcome(
+  BuildContext context,
+  AssistOutcome outcome, {
+  required String what,
+}) {
+  if (!context.mounted) return;
+  final text = switch (outcome) {
+    AssistOutcome.done => null,
+    AssistOutcome.nothing =>
+      what == 'hint' ? 'No helpful move found.' : 'Nothing to undo.',
+    AssistOutcome.adSkipped => 'Watch the whole ad to get your $what.',
+    AssistOutcome.adUnavailable =>
+      'No ad available right now. Check your connection and try again.',
+  };
+  if (text == null) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// Progress to the goal on a log2 scale. Every merge doubles a tile, so
+/// "how many doublings are done" is the honest measure: 32 of 64 is 5/6 of
+/// the way there, not half.
+class _GoalProgress extends StatelessWidget {
+  const _GoalProgress({required this.maxTile, required this.goal});
+  final int maxTile;
+  final int goal;
+
+  static double _log2(int v) => v <= 1 ? 0 : math.log(v) / math.ln2;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    final p = (_log2(maxTile) / _log2(goal)).clamp(0.0, 1.0);
+    final close = maxTile * 2 >= goal;
+    return Semantics(
+      label: 'Biggest tile $maxTile of goal $goal',
+      child: Row(
+        children: [
+          MiniTile(value: maxTile < 2 ? 2 : maxTile, size: 30),
+          const SizedBox(width: 10),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: p),
+                duration: const Duration(milliseconds: 450),
+                curve: Curves.easeOutBack,
+                builder: (_, v, _) => LinearProgressIndicator(
+                  value: v.clamp(0.0, 1.0),
+                  minHeight: 12,
+                  backgroundColor: t.slotColor,
+                  color: close ? t.warning : t.success,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          MiniTile(value: goal, size: 30),
+        ],
+      ),
+    );
+  }
+}
+
+/// Small flame chip while a merge streak is running.
+class _ComboChip extends StatelessWidget {
+  const _ComboChip({required this.combo});
+  final int combo;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+      child: combo < 2
+          ? const SizedBox.shrink()
+          : Container(
+              key: ValueKey(combo),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: t.warning,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text(
+                '🔥 x$combo',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
     );
   }
 }

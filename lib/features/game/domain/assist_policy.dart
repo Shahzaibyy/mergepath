@@ -1,7 +1,8 @@
-/// Offline replacement for the "(AD)" Undo / Hint buttons in the mockups.
+/// Rules for the Undo / Hint buttons.
 ///
-/// Each level grants a few free uses. When they run out, the player spends
-/// earned tokens (awarded for stars). A Pro entitlement makes them unlimited.
+/// Each level grants a few free uses. When they run out the player spends
+/// tokens earned from stars, and when those run out too they can watch a
+/// short rewarded ad (the "(AD)" buttons in the mockups).
 class AssistPolicy {
   const AssistPolicy({this.freeUndosPerLevel = 3, this.freeHintsPerLevel = 3});
 
@@ -11,24 +12,17 @@ class AssistPolicy {
   /// Tokens granted for finishing a level with [stars] stars.
   int tokensForStars(int stars) => stars;
 
-  AssistQuote quoteUndo({
-    required int usedThisLevel,
-    required int tokens,
-    required bool isPro,
-  }) => _quote(freeUndosPerLevel, usedThisLevel, tokens, isPro);
+  AssistQuote quoteUndo({required int usedThisLevel, required int tokens}) =>
+      _quote(freeUndosPerLevel, usedThisLevel, tokens);
 
-  AssistQuote quoteHint({
-    required int usedThisLevel,
-    required int tokens,
-    required bool isPro,
-  }) => _quote(freeHintsPerLevel, usedThisLevel, tokens, isPro);
+  AssistQuote quoteHint({required int usedThisLevel, required int tokens}) =>
+      _quote(freeHintsPerLevel, usedThisLevel, tokens);
 
-  AssistQuote _quote(int free, int used, int tokens, bool isPro) {
-    if (isPro) return const AssistQuote.unlimited();
+  AssistQuote _quote(int free, int used, int tokens) {
     final freeLeft = (free - used).clamp(0, free);
     if (freeLeft > 0) return AssistQuote.free(freeLeft);
     if (tokens > 0) return AssistQuote.token(tokens);
-    return const AssistQuote.unavailable();
+    return const AssistQuote.ad();
   }
 
   /// 3 stars with no assists, 2 with up to two, otherwise 1.
@@ -39,26 +33,24 @@ class AssistPolicy {
   }
 }
 
-enum AssistSource { pro, free, token, none }
+enum AssistSource { free, token, ad }
 
 class AssistQuote {
-  const AssistQuote.unlimited() : source = AssistSource.pro, remaining = -1;
   const AssistQuote.free(this.remaining) : source = AssistSource.free;
   const AssistQuote.token(this.remaining) : source = AssistSource.token;
-  const AssistQuote.unavailable() : source = AssistSource.none, remaining = 0;
+  const AssistQuote.ad() : source = AssistSource.ad, remaining = 0;
 
   final AssistSource source;
 
-  /// Uses left from [source]; -1 means unlimited.
+  /// Uses left from [source] (0 for ads, which never run out).
   final int remaining;
 
-  bool get available => source != AssistSource.none;
+  bool get needsAd => source == AssistSource.ad;
 
-  /// Short badge text replacing the "(AD)" label.
+  /// Short badge text on the button.
   String get badge => switch (source) {
-    AssistSource.pro => 'PRO',
     AssistSource.free => 'x$remaining',
     AssistSource.token => '$remaining 🪙',
-    AssistSource.none => '0',
+    AssistSource.ad => '▶ AD',
   };
 }

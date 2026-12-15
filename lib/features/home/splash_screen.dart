@@ -30,7 +30,15 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _start() async {
     final services = context.read<AppServices>();
-    await Future.wait([_c.forward(), services.audio.preload()]);
+    await Future.wait([
+      _c.forward(),
+      services.audio.preload(),
+      // Consent + SDK start; capped so a slow network never blocks play.
+      services.ads.initialize().timeout(
+        const Duration(seconds: 6),
+        onTimeout: () {},
+      ),
+    ]);
     await services.audio.resumeMusic();
     if (mounted) Navigator.of(context).pushReplacementNamed(Routes.home);
   }

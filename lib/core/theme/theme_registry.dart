@@ -199,10 +199,9 @@ abstract final class ThemeRegistry {
   static bool isUnlocked(
     GameThemeConfig theme, {
     required int totalStars,
-    required bool isPro,
+    Set<String> adUnlocked = const {},
   }) {
-    if (isPro) return true;
-    if (theme.requiresPro) return false;
+    if (adUnlocked.contains(theme.id)) return true;
     return totalStars >= theme.unlockStars;
   }
 }

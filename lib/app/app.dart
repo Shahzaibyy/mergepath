@@ -6,7 +6,6 @@ import '../core/theme/theme_registry.dart';
 import '../features/levels/progress_cubit.dart';
 import '../features/settings/application/settings_cubit.dart';
 import '../features/settings/data/settings_repository.dart';
-import '../features/store/application/entitlement_cubit.dart';
 import 'app_services.dart';
 import 'routes.dart';
 
@@ -34,12 +33,6 @@ class MergePathApp extends StatelessWidget {
             ),
           ),
           BlocProvider(create: (_) => ProgressCubit(services.progress)),
-          BlocProvider(
-            create: (_) => EntitlementCubit(
-              repository: services.entitlements,
-              store: services.storeService,
-            )..loadPrice(),
-          ),
         ],
         child: BlocSelector<SettingsCubit, AppSettings, String>(
           selector: (s) => s.themeId,

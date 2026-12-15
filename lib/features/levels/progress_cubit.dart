@@ -41,6 +41,35 @@ class ProgressCubit extends Cubit<PlayerProgress> {
     return earned;
   }
 
+  Future<void> unlockThemeWithAd(String themeId) => _save(
+    state.copyWith(adUnlockedThemes: {...state.adUnlockedThemes, themeId}),
+  );
+
+  static String _day(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  /// Daily check-in. Returns the tokens granted today (0 if already
+  /// checked in). The streak grows on consecutive days and resets after a
+  /// missed day; the bonus is the streak length, capped at 5 tokens.
+  Future<int> checkInToday([DateTime? now]) async {
+    final n = now ?? DateTime.now();
+    final key = _day(n);
+    if (state.lastPlayedDay == key) return 0;
+    // Calendar arithmetic, not "minus 24 hours", so DST days are safe.
+    final yesterday = _day(DateTime(n.year, n.month, n.day - 1));
+    final streak = state.lastPlayedDay == yesterday ? state.dayStreak + 1 : 1;
+    final bonus = streak.clamp(1, 5);
+    await _save(
+      state.copyWith(
+        lastPlayedDay: key,
+        dayStreak: streak,
+        tokens: state.tokens + bonus,
+      ),
+    );
+    return bonus;
+  }
+
   /// Spends one token. Returns false if the wallet is empty.
   Future<bool> spendToken() async {
     if (state.tokens <= 0) return false;

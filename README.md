@@ -1,11 +1,15 @@
 # Merge Path
 
-A **100% offline** drag-to-merge puzzle game built with Flutter and Flame.
-There is no Firebase, no analytics, no ad SDK and no HTTP client. The release
-Android manifest has no `INTERNET` permission.
+A drag-to-merge puzzle game built with Flutter and Flame. Gameplay works fully
+offline. The only network user is Google AdMob (`google_mobile_ads`), which
+shows banners on menus, an occasional interstitial between levels and optional
+rewarded ads for Undo, Hint and early theme unlocks. There is no Firebase,
+analytics or backend.
 
 Built and checked with Flutter 3.50.3 (Dart 3.14) and Flame 1.38. `flutter analyze` is clean and
-`flutter test` passes (38 tests).
+`flutter test` passes (95 tests, including all 36 levels played to the end with the Flame board
+attached). `flutter test integration_test -d DEVICE` plays Medium 12 and Hard 12 on a real device
+with native audio, vibration and ads.
 
 ---
 
@@ -20,9 +24,28 @@ Built and checked with Flutter 3.50.3 (Dart 3.14) and Flame 1.38. `flutter analy
 | Win | A tile reaches the goal: **Level Complete**, with 1 to 3 stars. |
 | Lose | The board is full and no neighbouring tiles match: **No Moves Left**. |
 | Stars | 3 stars with no Undo or Hint used, 2 stars with up to two, otherwise 1. |
-| `(AD)` buttons | These are replaced with offline mechanics. Each level gives **3 free Undos and 3 free Hints**. After that, you spend **tokens**, which you earn from newly won stars. **Pro** makes Undo and Hint unlimited. |
-| Remove Ads | The game has no ads, so this becomes **Go Pro**: unlimited Undo and Hint plus every theme. It goes through a `StoreService` interface. The default `LocalStubStoreService` approves purchases locally. |
+| `(AD)` buttons | Each level gives **3 free Undos and 3 free Hints**. Then you spend **tokens** (earned from new stars and the daily streak bonus). With no tokens left the button shows **▶ AD**: a rewarded ad pays for one use. |
+| Ads | `AdService` (`lib/core/ads/`). Banners only on Home and Select Level, never next to the board (accidental clicks break AdMob policy). Interstitial at most every 3rd finished level, not before the 3rd, at least 90 s apart. Ads are rated PG and consent is collected with Google UMP. |
+| Combo | Merges in a row without a slide build a combo: each extra merge adds 25% to its points, up to 2x. |
+| Daily streak | First launch each day grants tokens equal to the streak length (max 5). |
 | No Internet screen | Dropped, because nothing in the game ever needs the network. |
+
+## 1b. Feel and physics
+
+- **Springs, not tweens.** Every tile moves on a damped harmonic oscillator
+  (`presentation/flame/spring.dart`), solved in closed form so any frame length is exact. A tile
+  has exactly one rest position, so it can never stop between two cells or end up stacked on
+  another.
+- **Drag.** Axis lock with hysteresis, 1:1 follow toward a legal cell, an iOS-style rubber band
+  toward a wall or a non-matching tile. On release the move commits if
+  `progress + velocity × 0.1 s ≥ ½ cell`, so a quick flick works as well as a long drag, and the
+  release velocity carries into the slide.
+- **Squash and stretch** keeps the tile's area constant (stretch `k`, squash `1/k`).
+- **Haptics** go through a native Android `Vibrator` channel with explicit amplitudes. Merge strength
+  grows with log₂(value) (we feel intensity on a log scale), combos add pulses, and there is a detent
+  tick at the halfway point of a drag. They are timed to the moment tiles touch, not the moment
+  you let go.
+- **Goal bar** is log₂(max tile) / log₂(goal), the number of doublings done.
 
 ## 2. Repository structure
 
@@ -56,7 +79,6 @@ lib/
     levels/        # Level Select, ProgressRepository / ProgressCubit
     leaderboard/   # Local ScoreRepository + Leaderboard screen (podium + rows)
     settings/      # Settings screen/cubit/repo, How to Play, Rate Us
-    store/         # StoreService, EntitlementRepository/Cubit, Go Pro modal
     themes/        # Theme picker
     legal/         # Privacy Policy (bundled, readable offline)
 assets/audio/      # generated placeholder SFX + music loop (replace freely)
@@ -90,7 +112,6 @@ decides a rule. Flutter widgets draw the HUD, menus and overlays around the `Gam
 8. Leaderboard
 9. Settings
 10. How to Play
-11. Go Pro (Remove Ads)
 
 These weren't in the mockups and were added: Theme picker, Rate Us and Privacy Policy.
 
@@ -100,9 +121,9 @@ These weren't in the mockups and were added: Theme picker, Rate Us and Privacy P
 |---|---|---|
 | Pastel Gummy (default, matches the mockups) | glossy candy | free |
 | Dark Casual | flat neon glow | free |
-| Frosted Crystal | translucent glass | 12 stars or Pro |
-| Wooden Toy Block | bevelled wood grain | 24 stars or Pro |
-| Cozy Cel-Shaded | outline + hard shadow | 36 stars or Pro |
+| Frosted Crystal | translucent glass | 12 stars or a rewarded ad |
+| Wooden Toy Block | bevelled wood grain | 24 stars or a rewarded ad |
+| Cozy Cel-Shaded | outline + hard shadow | 36 stars or a rewarded ad |
 
 To add a skin, add a `const GameThemeConfig` to `ThemeRegistry.all`. Tiles are drawn on the canvas, so a skin
 needs no image assets. You can swap in sprites later inside `TilePainter`.
@@ -115,7 +136,6 @@ needs no image assets. You can swap in sprites later inside `TilePainter`.
 | `progress.v1` | stars and best score per level, tokens, last difficulty |
 | `session.<difficulty>.v1` | the current board and undo history, saved **on every move and on app pause** |
 | `scores.<difficulty>.v1` | the top 20 local runs (leaderboard) |
-| `entitlements.v1` | the products you own (Pro) |
 
 All of these go through `KeyValueStore`. To move to `drift` or `hive_ce`, write a new implementation
 of that interface and change one line in `AppServices.production()`.
@@ -145,7 +165,7 @@ dart run tool/simulate.dart
 flutter devices
 flutter emulators --launch <emulator_id>   # Android emulator or iOS Simulator
 flutter run                                # debug
-flutter run --release                      # release mode (no INTERNET permission on Android)
+flutter run --release                      # release mode
 
 # 7. Build
 flutter build apk --release
@@ -157,7 +177,12 @@ Before you publish, change the bundle id (`com.example.merge_path`) and app icon
 
 ## 7. Before you ship
 
-- Replace `LocalStubStoreService` with a real adapter if you sell Pro. For example, `in_app_purchase` talks to
-  the OS store, not to your own server. Leave the stub in place if the game is free or paid upfront.
+- **AdMob ids.** The build uses Google's public *test* ids. Create the app and three ad units
+  (rewarded, interstitial, banner) in AdMob, put the app id in `android/gradle.properties` as
+  `admobAppId=ca-app-pub-...~...` (and `GADApplicationIdentifier` in `ios/Runner/Info.plist`), then
+  build with `--dart-define=ADMOB_REWARDED=... --dart-define=ADMOB_INTERSTITIAL=... --dart-define=ADMOB_BANNER=...`.
+  Never click your own live ads.
+- Play Console: Data safety must declare advertising ID / device identifiers (AdMob), and the
+  "Contains ads" flag must be on.
 - Replace the placeholder sounds in `assets/audio/` and keep the file names.
 - Add your contact details to the Privacy Policy text.

@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
+import '../../core/ads/banner_slot.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/widgets.dart';
 import '../game/domain/domain.dart';
@@ -25,9 +26,23 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final settings = context.read<SettingsCubit>();
+      final progress = context.read<ProgressCubit>();
       if (!settings.state.seenTutorial && mounted) {
         await showHowToPlay(context);
         await settings.markTutorialSeen();
+      }
+      final bonus = await progress.checkInToday();
+      if (bonus > 0 && mounted) {
+        final streak = progress.state.dayStreak;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              streak > 1
+                  ? '🔥 $streak-day streak! +${tokensLabel(bonus)}'
+                  : 'Daily bonus: +${tokensLabel(bonus)}. Come back tomorrow!',
+            ),
+          ),
+        );
       }
     });
   }
@@ -52,6 +67,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           value: formatNumber(progress.bestScoreOverall),
                           icon: Icons.star_rounded,
                         ),
+                        if (progress.dayStreak > 1) ...[
+                          const SizedBox(width: 8),
+                          StatChip(
+                            label: 'Streak',
+                            value: '🔥${progress.dayStreak}',
+                          ),
+                        ],
                         const Spacer(),
                         RoundIconButton(
                           icon: Icons.emoji_events_rounded,
@@ -125,9 +147,15 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const Spacer(),
                     Text(
-                      'Fully offline • No ads • No tracking',
-                      style: TextStyle(color: t.textSecondary, fontSize: 12),
+                      '🪙 ${tokensLabel(progress.tokens)}',
+                      style: TextStyle(
+                        color: t.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
+                    const SizedBox(height: 6),
+                    const BannerSlot(),
                   ],
                 ),
               );

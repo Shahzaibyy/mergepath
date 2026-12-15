@@ -8,6 +8,9 @@ class PlayerProgress {
     this.bestScores = const {},
     this.tokens = 0,
     this.lastDifficulty = Difficulty.medium,
+    this.adUnlockedThemes = const {},
+    this.lastPlayedDay,
+    this.dayStreak = 0,
   });
 
   /// level id ('easy-3') -> best stars (1..3).
@@ -19,6 +22,15 @@ class PlayerProgress {
   /// Earned Undo / Hint tokens.
   final int tokens;
   final Difficulty lastDifficulty;
+
+  /// Themes unlocked early by watching a rewarded ad.
+  final Set<String> adUnlockedThemes;
+
+  /// Local calendar day (yyyy-mm-dd) of the last daily check-in.
+  final String? lastPlayedDay;
+
+  /// Consecutive days played, for the daily streak bonus.
+  final int dayStreak;
 
   int starsFor(LevelConfig l) => stars[l.id] ?? 0;
   bool isCompleted(LevelConfig l) => starsFor(l) > 0;
@@ -46,11 +58,17 @@ class PlayerProgress {
     Map<String, int>? bestScores,
     int? tokens,
     Difficulty? lastDifficulty,
+    Set<String>? adUnlockedThemes,
+    String? lastPlayedDay,
+    int? dayStreak,
   }) => PlayerProgress(
     stars: stars ?? this.stars,
     bestScores: bestScores ?? this.bestScores,
     tokens: tokens ?? this.tokens,
     lastDifficulty: lastDifficulty ?? this.lastDifficulty,
+    adUnlockedThemes: adUnlockedThemes ?? this.adUnlockedThemes,
+    lastPlayedDay: lastPlayedDay ?? this.lastPlayedDay,
+    dayStreak: dayStreak ?? this.dayStreak,
   );
 
   Map<String, dynamic> toJson() => {
@@ -58,6 +76,9 @@ class PlayerProgress {
     'best': bestScores,
     'tokens': tokens,
     'last': lastDifficulty.name,
+    'adThemes': adUnlockedThemes.toList()..sort(),
+    'day': lastPlayedDay,
+    'streak': dayStreak,
   };
 
   static PlayerProgress fromJson(Map<String, dynamic>? j) => j == null
@@ -67,6 +88,11 @@ class PlayerProgress {
           bestScores: Map<String, int>.from(j['best'] as Map? ?? {}),
           tokens: j['tokens'] as int? ?? 0,
           lastDifficulty: Difficulty.fromName(j['last'] as String?),
+          adUnlockedThemes: {
+            ...((j['adThemes'] as List?) ?? const []).cast<String>(),
+          },
+          lastPlayedDay: j['day'] as String?,
+          dayStreak: j['streak'] as int? ?? 0,
         );
 }
 

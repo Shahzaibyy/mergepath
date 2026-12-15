@@ -49,7 +49,6 @@ class GameThemeConfig {
     this.fontFamily,
     this.outlineColor = const Color(0xFF2B2B3A),
     this.unlockStars = 0,
-    this.requiresPro = false,
   });
 
   final String id;
@@ -86,9 +85,6 @@ class GameThemeConfig {
 
   /// Stars needed to unlock this theme for free (0 = always unlocked).
   final int unlockStars;
-
-  /// If true, only Pro unlocks it.
-  final bool requiresPro;
 
   Color colorFor(int value) {
     var i = 0;

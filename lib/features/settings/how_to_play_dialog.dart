@@ -35,7 +35,9 @@ class HowToPlayDialog extends StatelessWidget {
           const _Step(
             index: 3,
             title: 'Stuck? Get Help',
-            body: 'Use Undo or Hint. Finish levels without help for 3 stars and bonus tokens.',
+            body:
+                'Use Undo or Hint: 3 free per level, then tokens, then a short ad. '
+                'Merge twice in a row for combo points!',
             icon: Icons.lightbulb_rounded,
           ),
           const SizedBox(height: 16),

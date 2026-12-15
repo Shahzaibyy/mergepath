@@ -1,25 +1,25 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/app_services.dart';
+import '../../core/ads/ad_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/game_theme_config.dart';
 import '../../core/theme/theme_registry.dart';
 import '../../core/widgets/widgets.dart';
 import '../levels/progress_cubit.dart';
 import '../settings/application/settings_cubit.dart';
-import '../store/application/entitlement_cubit.dart';
-import '../store/pro_upgrade_dialog.dart';
 
 /// Theme picker (not in the mockups): previews each skin with live tiles.
-/// Skins unlock with stars or Pro.
+/// Skins unlock with stars, or right away by watching a rewarded ad.
 class ThemePickerScreen extends StatelessWidget {
   const ThemePickerScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final selected = context.watch<SettingsCubit>().state.themeId;
-    final stars = context.watch<ProgressCubit>().state.totalStars;
-    final isPro = context.watch<EntitlementCubit>().state.isPro;
+    final progress = context.watch<ProgressCubit>().state;
+    final stars = progress.totalStars;
     return Scaffold(
       body: GameBackground(
         child: SafeArea(
@@ -37,7 +37,7 @@ class ThemePickerScreen extends StatelessWidget {
                         unlocked: ThemeRegistry.isUnlocked(
                           theme,
                           totalStars: stars,
-                          isPro: isPro,
+                          adUnlocked: progress.adUnlockedThemes,
                         ),
                         stars: stars,
                       ),
@@ -53,6 +53,41 @@ class ThemePickerScreen extends StatelessWidget {
 }
 
 class _ThemeCard extends StatelessWidget {
+  Future<void> _offerAdUnlock(BuildContext context) async {
+    final need = theme.unlockStars - stars;
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Earn $need more ★ to unlock ${theme.name}, or watch an ad.',
+        ),
+        action: SnackBarAction(
+          label: 'WATCH AD',
+          onPressed: () async {
+            final ads = context.read<AppServices>().ads;
+            final progress = context.read<ProgressCubit>();
+            final settings = context.read<SettingsCubit>();
+            final r = await ads.showRewarded();
+            if (r == RewardOutcome.earned) {
+              await progress.unlockThemeWithAd(theme.id);
+              await settings.selectTheme(theme.id);
+            } else {
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    r == RewardOutcome.skipped
+                        ? 'Watch the whole ad to unlock the theme.'
+                        : 'No ad available right now. Try again later.',
+                  ),
+                ),
+              );
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   const _ThemeCard({
     required this.theme,
     required this.selected,
@@ -75,7 +110,7 @@ class _ThemeCard extends StatelessWidget {
           if (unlocked) {
             context.read<SettingsCubit>().selectTheme(theme.id);
           } else {
-            showProUpgrade(context);
+            _offerAdUnlock(context);
           }
         },
         child: Container(
@@ -158,7 +193,7 @@ class _ThemeCard extends StatelessWidget {
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
-                              '$stars/${theme.unlockStars} ★ or Pro',
+                              '$stars/${theme.unlockStars} ★ or ▶ AD',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontWeight: FontWeight.w700,

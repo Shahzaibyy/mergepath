@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/ads/ad_service.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptics_service.dart';
 import '../../leaderboard/data/score_repository.dart';
@@ -16,8 +17,14 @@ sealed class BoardCommand {
 }
 
 class AnimateEvents extends BoardCommand {
-  const AnimateEvents(this.events);
+  const AnimateEvents(this.events, {this.scoreGained = 0, this.combo = 0});
   final List<BoardEvent> events;
+
+  /// Points earned, shown as a floating "+N" where the merge lands.
+  final int scoreGained;
+
+  /// Merge streak, shown as "COMBO xN" from 2 upwards.
+  final int combo;
 }
 
 /// Rebuild all tiles without animation (new game, undo, theme change).
@@ -27,8 +34,23 @@ class SyncBoard extends BoardCommand {
 }
 
 class RejectMove extends BoardCommand {
-  const RejectMove(this.from);
-  final Position from;
+  const RejectMove(this.move);
+  final Move move;
+}
+
+/// Outcome of pressing Undo or Hint.
+enum AssistOutcome {
+  /// Applied.
+  done,
+
+  /// Nothing to do (no history, game over, no helpful move).
+  nothing,
+
+  /// The player closed the rewarded ad before the end.
+  adSkipped,
+
+  /// No rewarded ad could be loaded (offline or no fill).
+  adUnavailable,
 }
 
 class ShowHint extends BoardCommand {
@@ -90,7 +112,7 @@ class GameCubit extends Cubit<GameViewState> {
     required this.sessions,
     required this.scores,
     required this.progress,
-    required this.isPro,
+    required this.ads,
     required this.audio,
     required this.haptics,
     this.engine = const GameEngine(),
@@ -101,7 +123,7 @@ class GameCubit extends Cubit<GameViewState> {
   final GameSessionRepository sessions;
   final ScoreRepository scores;
   final ProgressCubit progress;
-  final bool Function() isPro;
+  final AdService ads;
   final AudioService audio;
   final HapticsService haptics;
   final GameEngine engine;
@@ -109,6 +131,10 @@ class GameCubit extends Cubit<GameViewState> {
   final AssistPolicy policy;
 
   final _commands = StreamController<BoardCommand>.broadcast();
+
+  void _send(BoardCommand c) {
+    if (!_commands.isClosed) _commands.add(c);
+  }
 
   /// Commands for the Flame board, in order.
   Stream<BoardCommand> get commands => _commands.stream;
@@ -121,7 +147,7 @@ class GameCubit extends Cubit<GameViewState> {
     AssistPolicy policy,
   ) {
     final game = sessions.load(level) ?? engine.newGame(level);
-    const none = AssistQuote.unavailable();
+    const none = AssistQuote.free(0);
     return GameViewState(
       game: game,
       undoQuote: none,
@@ -133,10 +159,11 @@ class GameCubit extends Cubit<GameViewState> {
   /// Call once after the Flame board is mounted.
   void attach() {
     _emitQuotes();
-    _commands.add(SyncBoard(state.game.board));
+    _send(SyncBoard(state.game.board));
   }
 
   void _emitQuotes([GameState? g]) {
+    if (isClosed) return;
     final game = g ?? state.game;
     emit(
       state.copyWith(
@@ -144,42 +171,50 @@ class GameCubit extends Cubit<GameViewState> {
         undoQuote: policy.quoteUndo(
           usedThisLevel: game.undosUsed,
           tokens: progress.state.tokens,
-          isPro: isPro(),
         ),
         hintQuote: policy.quoteHint(
           usedThisLevel: game.hintsUsed,
           tokens: progress.state.tokens,
-          isPro: isPro(),
         ),
       ),
     );
   }
 
   Future<void> move(Move move) async {
-    if (state.paused) return;
+    if (isClosed || state.paused || _busy) return;
     final r = engine.apply(state.game, move);
     switch (r) {
       case MoveRejected():
-        _commands.add(RejectMove(move.from));
+        _send(RejectMove(move));
         audio.play(Sfx.invalid);
         unawaited(haptics.play(HapticCue.invalid));
-      case MoveAccepted(state: final next, :final events, :final mergedValue):
-        _commands.add(AnimateEvents(events));
-        if (mergedValue > 0) {
-          audio.play(Sfx.merge);
-          unawaited(
-            haptics.play(
-              mergedValue >= 64 ? HapticCue.bigMerge : HapticCue.merge,
-            ),
-          );
-        } else {
+      case MoveAccepted(
+        state: final next,
+        :final events,
+        :final mergedValue,
+        :final scoreGained,
+        :final combo,
+      ):
+        _send(AnimateEvents(events, scoreGained: scoreGained, combo: combo));
+        // Merge sound and buzz fire from [mergeLanded] when the tiles touch
+        // on screen, so ears, eyes and fingers agree.
+        if (mergedValue == 0) {
           audio.play(Sfx.move);
-          unawaited(haptics.play(HapticCue.move));
+          unawaited(haptics.play(HapticCue.slide));
         }
         _emitQuotes(next);
         await _afterMove(next);
     }
   }
+
+  /// Called by the board when a merging tile visibly lands.
+  void mergeLanded(int value, int combo) {
+    audio.play(Sfx.merge);
+    unawaited(haptics.merge(value, combo: combo));
+  }
+
+  /// Drag feedback from the board (pick up, halfway detent, blocked).
+  void dragCue(HapticCue cue) => unawaited(haptics.play(cue));
 
   Future<void> _afterMove(GameState game) async {
     switch (game.status) {
@@ -194,6 +229,7 @@ class GameCubit extends Cubit<GameViewState> {
           score: game.score,
         );
         final rank = await _recordScore(game, won: true);
+        if (isClosed) return;
         audio.play(Sfx.win);
         unawaited(haptics.play(HapticCue.win));
         emit(
@@ -211,6 +247,7 @@ class GameCubit extends Cubit<GameViewState> {
         // Keep the session so "Undo & continue" works after a restart.
         await sessions.save(game);
         final rank = await _recordScore(game, won: false);
+        if (isClosed) return;
         audio.play(Sfx.lose);
         unawaited(haptics.play(HapticCue.lose));
         emit(
@@ -238,55 +275,89 @@ class GameCubit extends Cubit<GameViewState> {
     ),
   );
 
-  Future<bool> _payFor(AssistQuote quote) async {
+  Future<AssistOutcome> _payFor(AssistQuote quote) async {
     switch (quote.source) {
-      case AssistSource.pro:
       case AssistSource.free:
-        return true;
+        return AssistOutcome.done;
       case AssistSource.token:
-        return progress.spendToken();
-      case AssistSource.none:
-        return false;
+        return await progress.spendToken() ? AssistOutcome.done : _watchAd();
+      case AssistSource.ad:
+        return _watchAd();
     }
   }
 
-  /// Returns false when no undo is available or affordable.
-  Future<bool> undo() async {
-    if (!state.game.canUndo || !state.undoQuote.available) return false;
-    if (!await _payFor(state.undoQuote)) return false;
+  Future<AssistOutcome> _watchAd() async {
+    await audio.pauseMusic();
+    final r = await ads.showRewarded();
+    if (!isClosed && !state.paused) unawaited(audio.resumeMusic());
+    return switch (r) {
+      RewardOutcome.earned => AssistOutcome.done,
+      RewardOutcome.skipped => AssistOutcome.adSkipped,
+      RewardOutcome.unavailable => AssistOutcome.adUnavailable,
+    };
+  }
+
+  bool _busy = false;
+
+  /// Undo the last move, paying with a free use, a token or a rewarded ad.
+  Future<AssistOutcome> undo() async {
+    if (!state.game.canUndo || _busy) return AssistOutcome.nothing;
+    _busy = true;
+    try {
+      final paid = await _payFor(state.undoQuote);
+      if (paid != AssistOutcome.done) return paid;
+      if (isClosed || !state.game.canUndo) return AssistOutcome.nothing;
+      _applyUndo();
+      return AssistOutcome.done;
+    } finally {
+      _busy = false;
+    }
+  }
+
+  void _applyUndo() {
     final g = engine.undo(state.game)!;
     emit(state.copyWith(clearResult: true));
     _emitQuotes(g);
-    _commands.add(SyncBoard(g.board));
+    _send(SyncBoard(g.board));
     audio.play(Sfx.undo);
     unawaited(haptics.play(HapticCue.tap));
-    await sessions.save(g);
-    return true;
+    unawaited(sessions.save(g));
   }
 
-  /// Returns the suggested move, or null if none / unaffordable.
-  Future<Move?> hint() async {
-    if (state.game.status != GameStatus.playing) return null;
+  /// Shows a suggested move, paying like [undo].
+  Future<AssistOutcome> hint() async {
+    if (state.game.status != GameStatus.playing || _busy) {
+      return AssistOutcome.nothing;
+    }
     final m = solver.suggest(state.game.board, goal: state.game.level.goal);
-    if (m == null || !state.hintQuote.available) return null;
-    if (!await _payFor(state.hintQuote)) return null;
-    final g = state.game.copyWith(hintsUsed: state.game.hintsUsed + 1);
-    _emitQuotes(g);
-    _commands.add(ShowHint(m));
-    audio.play(Sfx.hint);
-    await sessions.save(g);
-    return m;
+    if (m == null) return AssistOutcome.nothing;
+    _busy = true;
+    try {
+      final paid = await _payFor(state.hintQuote);
+      if (paid != AssistOutcome.done) return paid;
+      if (isClosed) return AssistOutcome.nothing;
+      final g = state.game.copyWith(hintsUsed: state.game.hintsUsed + 1);
+      _emitQuotes(g);
+      _send(ShowHint(m));
+      audio.play(Sfx.hint);
+      await sessions.save(g);
+      return AssistOutcome.done;
+    } finally {
+      _busy = false;
+    }
   }
 
   Future<void> restart() async {
     await sessions.clear(state.game.level.difficulty);
+    if (isClosed) return;
     final g = engine.newGame(state.game.level);
     emit(state.copyWith(paused: false, clearResult: true));
     _emitQuotes(g);
-    _commands.add(SyncBoard(g.board));
+    _send(SyncBoard(g.board));
   }
 
   void setPaused(bool paused) {
+    if (isClosed) return;
     emit(state.copyWith(paused: paused));
     paused ? audio.pauseMusic() : audio.resumeMusic();
   }
@@ -297,7 +368,7 @@ class GameCubit extends Cubit<GameViewState> {
   }
 
   /// Re-sync visuals, e.g. after a theme change.
-  void resync() => _commands.add(SyncBoard(state.game.board));
+  void resync() => _send(SyncBoard(state.game.board));
 
   @override
   Future<void> close() async {

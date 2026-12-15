@@ -1,8 +1,25 @@
+import 'dart:async';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/app_services.dart';
 import '../../features/game/presentation/flame/tile_painter.dart';
+import '../services/haptics_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/game_theme_config.dart';
+
+/// Light tick on button presses; respects the Vibration setting.
+void _tick(BuildContext context) {
+  try {
+    unawaited(context.read<AppServices>().haptics.play(HapticCue.tap));
+  } on Object {
+    // No services above this widget (isolated widget tests).
+  }
+}
+
+/// "1 token", "3 tokens".
+String tokensLabel(int n) => '$n Undo/Hint token${n == 1 ? '' : 's'}';
 
 /// Theme gradient with a few floating confetti dots, as in the mockups.
 class GameBackground extends StatelessWidget {
@@ -123,7 +140,12 @@ class _ChunkyButtonState extends State<ChunkyButton> {
       onTapDown: enabled ? (_) => setState(() => _down = true) : null,
       onTapCancel: enabled ? () => setState(() => _down = false) : null,
       onTapUp: enabled ? (_) => setState(() => _down = false) : null,
-      onTap: widget.onPressed,
+      onTap: widget.onPressed == null
+          ? null
+          : () {
+              _tick(context);
+              widget.onPressed!();
+            },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 70),
         height: widget.height,
@@ -382,7 +404,11 @@ Future<T?> showGameModal<T>(BuildContext context, Widget child) {
     barrierLabel: 'Close',
     barrierColor: Colors.black.withValues(alpha: 0.35),
     transitionDuration: const Duration(milliseconds: 220),
-    pageBuilder: (_, _, _) => GameThemeScope(theme: theme, child: child),
+    // Material gives dialog text its default style (no debug underline).
+    pageBuilder: (_, _, _) => GameThemeScope(
+      theme: theme,
+      child: Material(type: MaterialType.transparency, child: child),
+    ),
     transitionBuilder: (_, anim, _, w) => ScaleTransition(
       scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
       child: FadeTransition(opacity: anim, child: w),

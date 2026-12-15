@@ -11,6 +11,7 @@ class BoardSnapshot {
     required this.moves,
     required this.rngState,
     required this.nextTileId,
+    this.combo = 0,
   });
 
   final Board board;
@@ -19,12 +20,16 @@ class BoardSnapshot {
   final int rngState;
   final int nextTileId;
 
+  /// Merges in a row without a slide in between (0 after a slide).
+  final int combo;
+
   Map<String, dynamic> toJson() => {
     'board': board.toJson(),
     'score': score,
     'moves': moves,
     'rng': rngState,
     'nextId': nextTileId,
+    'combo': combo,
   };
 
   static BoardSnapshot fromJson(Map<String, dynamic> json) => BoardSnapshot(
@@ -33,6 +38,7 @@ class BoardSnapshot {
     moves: json['moves'] as int,
     rngState: json['rng'] as int,
     nextTileId: json['nextId'] as int,
+    combo: json['combo'] as int? ?? 0,
   );
 }
 
@@ -59,6 +65,7 @@ class GameState {
   Board get board => current.board;
   int get score => current.score;
   int get moves => current.moves;
+  int get combo => current.combo;
   bool get canUndo => history.isNotEmpty;
   int get assistsUsed => undosUsed + hintsUsed;
 

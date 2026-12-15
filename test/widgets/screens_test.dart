@@ -100,22 +100,16 @@ void main() {
     expect(services.settings.load().themeId, 'dark_casual');
   });
 
-  testWidgets('Go Pro purchase works offline via the stub store', (
-    tester,
-  ) async {
+  testWidgets('settings no longer sells a paid upgrade', (tester) async {
     _phone(tester);
     final services = await _services();
     await tester.pumpWidget(
       MergePathApp(services: services, initialRoute: Routes.settings),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Remove Ads / Go Pro'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining(r'BUY'));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pumpAndSettle();
-    expect(services.entitlements.load(), contains('merge_path_pro'));
-    expect(find.text('YOU ARE PRO'), findsOneWidget);
+    expect(find.textContaining('Go Pro'), findsNothing);
+    expect(find.textContaining('Remove Ads'), findsNothing);
+    expect(find.text('How to Play'), findsOneWidget);
   });
 
   testWidgets('gameplay screen loads the Flame board, pauses and resumes', (
@@ -136,6 +130,9 @@ void main() {
     expect(find.text('UNDO'), findsOneWidget);
     expect(find.text('HINT'), findsOneWidget);
     expect(find.text('x3'), findsNWidgets(2)); // free uses replace "(AD)"
+    // Only one Undo on screen: the top bar has no look-alike restart icon.
+    expect(find.byTooltip('Restart'), findsNothing);
+    expect(find.byIcon(Icons.undo_rounded), findsOneWidget);
 
     await tester.tap(find.byTooltip('Pause'));
     await tester.pump(const Duration(milliseconds: 100));

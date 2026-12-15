@@ -9,6 +9,14 @@ class Move {
   final Position from;
   final Position to;
 
+  /// The direction from [from] to [to], or null if they are not adjacent.
+  Direction? get direction {
+    for (final d in Direction.values) {
+      if (from + d == to) return d;
+    }
+    return null;
+  }
+
   Map<String, dynamic> toJson() => {'f': from.toJson(), 't': to.toJson()};
 
   static Move fromJson(Map<String, dynamic> json) => Move(

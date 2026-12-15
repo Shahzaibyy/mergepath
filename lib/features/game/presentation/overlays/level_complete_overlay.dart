@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../app/app_services.dart';
 import '../../../../app/routes.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/widgets.dart';
@@ -74,7 +75,7 @@ class LevelCompleteOverlay extends StatelessWidget {
                     if (result.tokensEarned > 0) ...[
                       const SizedBox(height: 8),
                       Text(
-                        '+${result.tokensEarned} Undo/Hint tokens',
+                        '+${tokensLabel(result.tokensEarned)}',
                         style: TextStyle(
                           color: t.warning,
                           fontWeight: FontWeight.w800,
@@ -89,8 +90,9 @@ class LevelCompleteOverlay extends StatelessWidget {
                 label: hasNext ? 'Next Level' : 'All Levels',
                 icon: Icons.arrow_forward_rounded,
                 color: t.success,
-                onPressed: () {
+                onPressed: () async {
                   final nav = Navigator.of(context);
+                  await context.read<AppServices>().ads.maybeShowInterstitial();
                   if (hasNext) {
                     nav.pushReplacementNamed(
                       Routes.game,
@@ -116,7 +118,14 @@ class LevelCompleteOverlay extends StatelessWidget {
                       icon: Icons.replay_rounded,
                       color: t.warning,
                       height: 48,
-                      onPressed: context.read<GameCubit>().restart,
+                      onPressed: () async {
+                        final cubit = context.read<GameCubit>();
+                        await context
+                            .read<AppServices>()
+                            .ads
+                            .maybeShowInterstitial();
+                        await cubit.restart();
+                      },
                     ),
                   ),
                   const SizedBox(width: 10),

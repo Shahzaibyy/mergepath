@@ -13,8 +13,19 @@ sealed class MoveResult {
 }
 
 class MoveAccepted extends MoveResult {
-  const MoveAccepted(this.state, this.events);
+  const MoveAccepted(
+    this.state,
+    this.events, {
+    this.scoreGained = 0,
+    this.combo = 0,
+  });
   final GameState state;
+
+  /// Points this move earned (merge value times the combo multiplier).
+  final int scoreGained;
+
+  /// Merge streak after this move; 0 after a slide.
+  final int combo;
 
   /// Ordered events for the presentation layer to animate.
   final List<BoardEvent> events;
@@ -38,6 +49,8 @@ class MoveRejected extends MoveResult {
 ///   empty cell. Merges do not spawn, so good merging clears space.
 ///   (Spawning on every move made 3x3 levels nearly unwinnable; see
 ///   tool/simulate.dart for the balance check.)
+/// * Merging several times in a row without a slide builds a combo that
+///   multiplies the points (see [pointsFor]).
 /// * The level is won when any tile reaches the level goal.
 /// * The level is lost when no legal move remains (board full, no equal
 ///   neighbours).
@@ -108,6 +121,8 @@ class GameEngine {
     final events = <BoardEvent>[];
     var board = snap.board.withTile(move.from, null);
     var score = snap.score;
+    var combo = 0;
+    var gained = 0;
 
     if (target == null) {
       board = board.withTile(move.to, source);
@@ -115,7 +130,9 @@ class GameEngine {
     } else {
       final merged = target.copyWith(value: target.value * 2);
       board = board.withTile(move.to, merged);
-      score += merged.value;
+      combo = snap.combo + 1;
+      gained = pointsFor(merged.value, combo);
+      score += gained;
       events.add(
         TilesMerged(
           consumedId: source.id,
@@ -157,11 +174,14 @@ class GameEngine {
           moves: snap.moves + 1,
           rngState: rng.state,
           nextTileId: nextId,
+          combo: combo,
         ),
         status: status,
         history: history.items,
       ),
       events,
+      scoreGained: gained,
+      combo: combo,
     );
   }
 
@@ -176,6 +196,13 @@ class GameEngine {
       status: GameStatus.playing,
       undosUsed: state.undosUsed + 1,
     );
+  }
+
+  /// Points for a merge that made [value] as the [combo]-th merge in a row.
+  /// Each extra merge in the streak adds 25%, up to 2x at five in a row.
+  static int pointsFor(int value, int combo) {
+    final streak = combo.clamp(1, 5) - 1;
+    return (value * (4 + streak) / 4).round();
   }
 
   bool hasLegalMove(Board board) => legalMoves(board).isNotEmpty;

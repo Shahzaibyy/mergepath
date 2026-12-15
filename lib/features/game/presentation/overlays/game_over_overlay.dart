@@ -1,15 +1,16 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../app/app_services.dart';
 import '../../../../app/routes.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/widgets.dart';
-import '../../../store/pro_upgrade_dialog.dart';
 import '../../application/game_cubit.dart';
+import '../game_screen.dart';
 import 'pause_overlay.dart';
 
-/// 09 - No Moves Left: score vs best, Undo & Continue (offline token
-/// instead of a rewarded ad), Try Again, Back to Home.
+/// 09 - No Moves Left: score vs best, Undo & Continue (free use, token or
+/// a rewarded ad), Try Again, Back to Home.
 class GameOverOverlay extends StatelessWidget {
   const GameOverOverlay({super.key, required this.state});
   final GameViewState state;
@@ -78,8 +79,10 @@ class GameOverOverlay extends StatelessWidget {
               color: t.success,
               badge: state.undoQuote.badge,
               onPressed: () async {
-                final ok = await cubit.undo();
-                if (!ok && context.mounted) await showProUpgrade(context);
+                final r = await cubit.undo();
+                if (context.mounted) {
+                  showAssistOutcome(context, r, what: 'undo');
+                }
               },
             ),
             const SizedBox(height: 10),
@@ -87,7 +90,10 @@ class GameOverOverlay extends StatelessWidget {
               label: 'Try Again',
               icon: Icons.refresh_rounded,
               color: t.warning,
-              onPressed: cubit.restart,
+              onPressed: () async {
+                await context.read<AppServices>().ads.maybeShowInterstitial();
+                await cubit.restart();
+              },
             ),
             const SizedBox(height: 6),
             TextButton.icon(

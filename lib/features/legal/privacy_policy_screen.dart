@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/widgets.dart';
 
-/// Privacy Policy, bundled in the app so it is readable offline.
+/// Privacy Policy, bundled in the app so it is readable offline. Keep it in
+/// sync with the Play Console Data safety form (AdMob collects device ids).
 /// Replace the text with your own policy before publishing.
 class PrivacyPolicyScreen extends StatelessWidget {
   const PrivacyPolicyScreen({super.key});
@@ -11,7 +12,8 @@ class PrivacyPolicyScreen extends StatelessWidget {
   static const _sections = [
     (
       'What we collect',
-      'Nothing. Merge Path has no accounts, no analytics, no ads and no servers.',
+      'Merge Path has no accounts and no servers of its own. We do not collect your name, '
+          'email or contacts.',
     ),
     (
       'What stays on your device',
@@ -19,13 +21,16 @@ class PrivacyPolicyScreen extends StatelessWidget {
           'They are stored only on this device and are deleted when you uninstall the app.',
     ),
     (
-      'Network',
-      'The game makes no network requests. Purchases, if enabled, are handled by your '
-          'device\'s app store.',
+      'Ads',
+      'The game shows ads from Google AdMob: banners on menu screens, an occasional '
+          'full-screen ad between levels, and optional rewarded ads for extra Undo, Hint '
+          'or an early theme unlock. AdMob may use your device\'s advertising ID, IP '
+          'address and app interactions to show and measure ads. In the EEA and UK you are '
+          'asked for consent first. See policies.google.com/technologies/ads.',
     ),
     (
       'Children',
-      'The game is suitable for all ages and collects no personal data.',
+      'Ads are limited to content rated PG. The game itself collects no personal data.',
     ),
     ('Contact', 'Add your support email here before publishing.'),
   ];

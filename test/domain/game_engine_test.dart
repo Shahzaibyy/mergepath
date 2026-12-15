@@ -28,6 +28,45 @@ GameState stateFrom(List<List<int>> rows, {int goal = 64, int seed = 42}) {
 void main() {
   const engine = GameEngine();
 
+  group('combo', () {
+    test('back-to-back merges multiply points; a slide resets', () {
+      var s = stateFrom([
+        [2, 2, 4],
+        [0, 0, 0],
+        [0, 0, 0],
+      ]);
+      final first = engine.apply(
+        s,
+        const Move(Position(0, 0), Position(0, 1)),
+      ) as MoveAccepted;
+      expect(first.combo, 1);
+      expect(first.scoreGained, 4);
+      s = first.state;
+      final second = engine.apply(
+        s,
+        const Move(Position(0, 1), Position(0, 2)),
+      ) as MoveAccepted;
+      expect(second.combo, 2);
+      expect(second.scoreGained, 10); // 8 * 1.25
+      expect(second.state.score, 14);
+      final slide = engine.apply(
+        second.state,
+        const Move(Position(0, 2), Position(1, 2)),
+      ) as MoveAccepted;
+      expect(slide.combo, 0);
+      expect(slide.state.combo, 0);
+      // Undo restores the streak too.
+      expect(engine.undo(slide.state)!.combo, 2);
+    });
+
+    test('multiplier caps at 2x', () {
+      expect(GameEngine.pointsFor(64, 1), 64);
+      expect(GameEngine.pointsFor(64, 3), 96);
+      expect(GameEngine.pointsFor(64, 5), 128);
+      expect(GameEngine.pointsFor(64, 50), 128);
+    });
+  });
+
   group('newGame', () {
     test('is deterministic per level', () {
       final level = LevelCatalog.level(Difficulty.medium, 4);

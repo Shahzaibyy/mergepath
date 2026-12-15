@@ -5,7 +5,9 @@ import 'package:flame/components.dart';
 import 'package:flame/particles.dart';
 
 import '../../domain/domain.dart';
+import 'juice.dart';
 import 'merge_path_game.dart';
+import 'spring.dart';
 import 'tile_component.dart';
 
 enum CueKind { merge, slide, blocked }
@@ -14,8 +16,12 @@ enum CueKind { merge, slide, blocked }
 /// Centred on the world origin so the camera just looks at (0, 0).
 class BoardComponent extends PositionComponent
     with HasGameReference<MergePathGame> {
-  BoardComponent({required this.gridSize, this.cellSize = 100, this.gap = 12})
-    : super(anchor: Anchor.center) {
+  BoardComponent({
+    required this.gridSize,
+    this.goal = 0,
+    this.cellSize = 100,
+    this.gap = 12,
+  }) : super(anchor: Anchor.center) {
     size = Vector2.all(extentFor(gridSize, cellSize, gap));
   }
 
@@ -23,19 +29,37 @@ class BoardComponent extends PositionComponent
       n * cell + (n + 1) * gap;
 
   final int gridSize;
+
+  /// Level goal; tiles one merge away from it glow.
+  final int goal;
   final double cellSize;
   final double gap;
 
   final Map<int, TileComponent> _tilesById = {};
   final Map<Position, TileComponent> _tilesByCell = {};
+
+  /// Every tile this board created and has not removed yet, including ones
+  /// still waiting to be mounted and ones flying into a merge. Flame adds
+  /// children on the next tick, so `children` alone misses a tile spawned
+  /// in the same frame as an undo, which used to leave a ghost tile.
+  final Set<TileComponent> _owned = {};
   final _rng = math.Random();
 
   Position? _cueFrom;
   Direction? _cueDir;
   Move? _hint;
   double _hintTime = 0;
+  double _clock = 0;
+  double _idle = 0;
+  TileComponent? _activeDrag;
+
+  // Board shake: a 2D spring on the board's offset from the origin.
+  final Vector2 _shakeVel = Vector2.zero();
 
   double get cellStride => cellSize + gap;
+
+  /// How long the player has been idle before the board nudges a pair.
+  static const idleNudgeAfter = 12.0;
 
   Vector2 cellCenter(Position p) => Vector2(
     gap + p.col * cellStride + cellSize / 2,
@@ -47,6 +71,53 @@ class BoardComponent extends PositionComponent
     width: cellSize,
     height: cellSize,
   );
+
+  /// Tiles currently on the board (excludes tiles flying into a merge).
+  Iterable<TileComponent> get tiles => _tilesById.values;
+
+  TileComponent? tileAt(Position p) => _tilesByCell[p];
+
+  /// True while any tile is still moving or being dragged.
+  bool get isAnimating => _owned.any((t) => t.isMoving || t.dying);
+
+  // ---- Drag ownership: one finger moves one tile at a time ---------------
+
+  bool claimDrag(TileComponent t) {
+    if (_activeDrag != null && _activeDrag != t) return false;
+    _activeDrag = t;
+    _idle = 0;
+    clearHint();
+    return true;
+  }
+
+  void releaseDrag(TileComponent t) {
+    if (_activeDrag == t) _activeDrag = null;
+  }
+
+  bool _inBounds(Position p) =>
+      p.row >= 0 && p.col >= 0 && p.row < gridSize && p.col < gridSize;
+
+  /// Whether the tile at [from] may move one step in [dir].
+  bool canMove(Position from, Direction dir) {
+    final to = from + dir;
+    if (!_inBounds(to)) return false;
+    return cueFor(from, to) != CueKind.blocked;
+  }
+
+  CueKind cueFor(Position from, Position to) {
+    final a = _tilesByCell[from];
+    final b = _tilesByCell[to];
+    if (a == null) return CueKind.blocked;
+    if (b == null) return CueKind.slide;
+    return a.value == b.value ? CueKind.merge : CueKind.blocked;
+  }
+
+  void showCue(Position from, Direction? dir) {
+    _cueFrom = dir == null ? null : from;
+    _cueDir = dir;
+  }
+
+  // ---- Rendering ---------------------------------------------------------
 
   @override
   void render(Canvas canvas) {
@@ -74,19 +145,43 @@ class BoardComponent extends PositionComponent
         );
       }
     }
+    _renderNearGoal(canvas);
     _renderCue(canvas);
     _renderHint(canvas);
   }
 
-  /// Directional merge cue: tints the target cell while dragging.
+  /// A soft breathing halo under tiles that are one merge from the goal.
+  void _renderNearGoal(Canvas canvas) {
+    if (goal < 4) return;
+    final half = goal ~/ 2;
+    final breathe = 0.5 + 0.5 * math.sin(_clock * 3.2);
+    for (final tile in _tilesById.values) {
+      if (tile.value != half || tile.isDragging) continue;
+      final rect = Rect.fromCenter(
+        center: tile.position.toOffset(),
+        width: cellSize,
+        height: cellSize,
+      ).inflate(gap * (0.3 + 0.25 * breathe));
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          rect,
+          Radius.circular(cellSize * game.theme.cornerRadius * 1.15),
+        ),
+        Paint()
+          ..color = const Color(0xFFFFC93C)
+              .withValues(alpha: 0.35 + 0.35 * breathe)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, gap * 0.6),
+      );
+    }
+  }
+
+  /// Directional cue: outlines the target cell while dragging.
   void _renderCue(Canvas canvas) {
     final from = _cueFrom;
     final dir = _cueDir;
     if (from == null || dir == null) return;
     final to = from + dir;
-    if (to.row < 0 || to.col < 0 || to.row >= gridSize || to.col >= gridSize) {
-      return;
-    }
+    if (!_inBounds(to)) return;
     final kind = cueFor(from, to);
     final t = game.theme;
     final color = switch (kind) {
@@ -130,32 +225,69 @@ class BoardComponent extends PositionComponent
   @override
   void update(double dt) {
     super.update(dt);
+    dt = math.min(dt, 1 / 20);
+    _clock += dt;
+
+    // Shake spring: the board rests at the origin.
+    final (x, vx) = stepSpring(position.x, _shakeVel.x, dt, SpringParams.shake);
+    final (y, vy) = stepSpring(position.y, _shakeVel.y, dt, SpringParams.shake);
+    position.setValues(x, y);
+    _shakeVel.setValues(vx, vy);
+
     if (_hint != null) {
+      final before = _hintTime;
       _hintTime += dt;
-      if (_hintTime > 3) clearHint();
+      // Re-pulse the hinted tile once per second.
+      if (before.floor() != _hintTime.floor()) {
+        _tilesByCell[_hint!.from]?.pulse();
+      }
+      if (_hintTime > 4) clearHint();
+    }
+
+    if (game.inputEnabled && _activeDrag == null) {
+      _idle += dt;
+      if (_idle >= idleNudgeAfter) {
+        _idle = 0;
+        _nudgePair();
+      }
+    } else {
+      _idle = 0;
     }
   }
 
-  CueKind cueFor(Position from, Position to) {
-    final a = _tilesByCell[from];
-    final b = _tilesByCell[to];
-    if (a == null) return CueKind.blocked;
-    if (b == null) return CueKind.slide;
-    return a.value == b.value ? CueKind.merge : CueKind.blocked;
+  /// After a long idle, gently wiggle one pair that can merge.
+  void _nudgePair() {
+    for (final e in _tilesByCell.entries) {
+      for (final d in const [Direction.right, Direction.down]) {
+        final other = _tilesByCell[e.key + d];
+        if (other != null && other.value == e.value.value) {
+          e.value.pulse();
+          other.pulse();
+          return;
+        }
+      }
+    }
   }
 
-  void showCue(Position from, Direction? dir) {
-    _cueFrom = dir == null ? null : from;
-    _cueDir = dir;
+  /// Kicks the board in a random direction; [strength] in cell fractions.
+  void shake(double strength) {
+    final a = _rng.nextDouble() * math.pi * 2;
+    final kick = cellStride * strength * 40;
+    _shakeVel.add(Vector2(math.cos(a), math.sin(a)) * kick);
   }
 
   // ---- Commands from the game cubit ---------------------------------------
 
   void sync(Board board) {
     clearHint();
-    for (final t in _tilesById.values) {
+    _activeDrag = null;
+    _cueFrom = null;
+    // Remove every tile child, including ones still flying into a merge, so
+    // nothing can be left behind on top of the new board.
+    for (final t in _owned) {
       t.removeFromParent();
     }
+    _owned.clear();
     _tilesById.clear();
     _tilesByCell.clear();
     for (final (p, tile) in board.tiles) {
@@ -173,18 +305,20 @@ class BoardComponent extends PositionComponent
     )..priority = 1;
     _tilesById[id] = c;
     _tilesByCell[p] = c;
+    _owned.add(c);
     add(c);
     return c;
   }
 
-  void animate(List<BoardEvent> events) {
+  void animate(List<BoardEvent> events, {int scoreGained = 0, int combo = 0}) {
     clearHint();
+    _idle = 0;
     for (final e in events) {
       switch (e) {
         case TileMoved(:final tileId, :final from, :final to):
           final t = _tilesById[tileId];
           if (t == null) continue;
-          _tilesByCell.remove(from);
+          if (_tilesByCell[from] == t) _tilesByCell.remove(from);
           _tilesByCell[to] = t;
           t.slideTo(to);
         case TilesMerged(
@@ -196,24 +330,39 @@ class BoardComponent extends PositionComponent
         ):
           final consumed = _tilesById.remove(consumedId);
           final survivor = _tilesById[survivorId];
-          _tilesByCell.remove(from);
-          if (consumed == null || survivor == null) continue;
-          consumed.priority = 5;
+          if (_tilesByCell[from] == consumed) _tilesByCell.remove(from);
+          if (consumed == null || survivor == null) {
+            if (consumed != null) _discard(consumed);
+            continue;
+          }
+          consumed
+            ..dying = true
+            ..priority = 5;
+          if (consumed.isDragging) releaseDrag(consumed);
           consumed.slideTo(
             at,
-            onComplete: () {
-              consumed.removeFromParent();
+            onArrive: () {
+              _discard(consumed);
+              if (!survivor.isMounted) return;
               survivor.pop(newValue);
-              _burst(at, game.theme.colorFor(newValue), big: newValue >= 64);
+              _celebrate(at, newValue, scoreGained, combo);
             },
           );
         case TileSpawned(:final tileId, :final at, :final value):
-          _addTile(tileId, value, at).spawnIn(delay: 0.14);
+          _addTile(tileId, value, at).spawnIn(delay: 0.12);
       }
     }
   }
 
-  void reject(Position from) => _tilesByCell[from]?.shake();
+  void _discard(TileComponent t) {
+    _owned.remove(t);
+    t.removeFromParent();
+  }
+
+  void reject(Move move) {
+    final t = _tilesByCell[move.from];
+    t?.bonk(move.direction);
+  }
 
   void showHint(Move move) {
     _hint = move;
@@ -226,26 +375,70 @@ class BoardComponent extends PositionComponent
     _hintTime = 0;
   }
 
-  /// Particle juice on merge.
-  void _burst(Position at, Color color, {bool big = false}) {
-    final count = big ? 26 : 14;
+  // ---- Juice -------------------------------------------------------------
+
+  void _celebrate(Position at, int value, int scoreGained, int combo) {
+    game.onMergeLanded?.call(value, combo);
+    final color = game.theme.colorFor(value);
+    final tier = math.log(value) / math.ln2;
+    _burst(at, color, tier);
+    if (value >= 32) {
+      add(
+        ShockwaveComponent(
+          position: cellCenter(at),
+          color: color,
+          maxRadius: cellSize * (0.8 + tier * 0.08),
+        ),
+      );
+    }
+    if (value >= 64) shake(0.012 * (tier - 5).clamp(1, 5));
+    if (scoreGained > 0) {
+      add(
+        ScorePopup(
+          text: '+$scoreGained',
+          position: cellCenter(at) - Vector2(0, cellSize * 0.35),
+          color: game.theme.textPrimary,
+          fontSize: cellSize * 0.3,
+          rise: cellSize * 0.9,
+        ),
+      );
+    }
+    if (combo >= 2) {
+      add(
+        ScorePopup(
+          text: combo >= 5 ? 'ON FIRE x$combo' : 'COMBO x$combo',
+          position: size / 2,
+          color: game.theme.warning,
+          fontSize: cellSize * (0.38 + math.min(combo, 6) * 0.03),
+          rise: cellSize * 0.5,
+          life: 0.9,
+        ),
+      );
+    }
+  }
+
+  /// Particle burst on merge: count and speed grow with the tile's tier.
+  void _burst(Position at, Color color, double tier) {
+    final count = (8 + tier * 2.2).round();
     final paint = Paint()..color = color;
     final white = Paint()..color = const Color(0xFFFFFFFF);
+    final gravity = cellSize * 7;
     add(
       ParticleSystemComponent(
         position: cellCenter(at),
         priority: 20,
         particle: Particle.generate(
           count: count,
-          lifespan: big ? 0.7 : 0.5,
+          lifespan: 0.4 + tier * 0.03,
           generator: (i) {
             final angle = _rng.nextDouble() * math.pi * 2;
-            final speed = cellSize * (1.5 + _rng.nextDouble() * 2.5);
+            final speed =
+                cellSize * (1.4 + _rng.nextDouble() * (1.6 + tier * 0.15));
             return AcceleratedParticle(
               speed: Vector2(math.cos(angle), math.sin(angle)) * speed,
-              acceleration: Vector2(0, cellSize * 6),
+              acceleration: Vector2(0, gravity),
               child: CircleParticle(
-                radius: cellSize * (0.03 + _rng.nextDouble() * 0.04),
+                radius: cellSize * (0.025 + _rng.nextDouble() * 0.04),
                 paint: i.isEven ? paint : white,
               ),
             );
