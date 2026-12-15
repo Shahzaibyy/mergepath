@@ -39,7 +39,7 @@ class MoveRejected extends MoveResult {
   final MoveRejection reason;
 }
 
-/// Pure, deterministic rules of Merge Path. No Flutter or Flame imports.
+/// Pure, deterministic rules of Kingtile. No Flutter or Flame imports.
 ///
 /// Rules:
 /// * Drag a tile onto an orthogonally adjacent tile of the same value to

@@ -12,7 +12,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
   static const _sections = [
     (
       'What we collect',
-      'Merge Path has no accounts and no servers of its own. We do not collect your name, '
+      'Kingtile has no accounts and no servers of its own. We do not collect your name, '
           'email or contacts.',
     ),
     (
@@ -32,7 +32,17 @@ class PrivacyPolicyScreen extends StatelessWidget {
       'Children',
       'Ads are limited to content rated PG. The game itself collects no personal data.',
     ),
-    ('Contact', 'Add your support email here before publishing.'),
+    (
+      'Your choices',
+      'In the EEA, UK and Switzerland you can change your ad consent any time in '
+          'Settings > Ad privacy choices. You can reset your advertising ID in '
+          'Android Settings > Privacy > Ads.',
+    ),
+    (
+      'Full policy and contact',
+      'Read the full policy at shahzaibyy.github.io/mergepath/privacy and contact us '
+          'through github.com/Shahzaibyy/mergepath/issues.',
+    ),
   ];
 
   @override

@@ -30,7 +30,7 @@ class _RateUsDialogState extends State<RateUsDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Enjoying Merge Path?',
+            'Enjoying Kingtile?',
             style: TextStyle(
               fontWeight: FontWeight.w900,
               fontSize: 18,

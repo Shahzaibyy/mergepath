@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/app_services.dart';
 import '../../app/routes.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/widgets.dart';
@@ -75,6 +76,7 @@ class SettingsScreen extends StatelessWidget {
                         label: 'Rate Us',
                         onTap: () => showRateUs(context),
                       ),
+                      const _AdPrivacyRow(),
                       _LinkRow(
                         icon: Icons.shield_rounded,
                         color: t.textSecondary,
@@ -86,7 +88,7 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Merge Path • Version $version',
+                    'Kingtile • Version $version',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: t.textSecondary, fontSize: 12),
                   ),
@@ -171,6 +173,37 @@ class _SwitchRow extends StatelessWidget {
       ),
       value: value,
       onChanged: onChanged,
+    );
+  }
+}
+
+/// "Ad privacy choices": only where Google's consent rules require it.
+class _AdPrivacyRow extends StatefulWidget {
+  const _AdPrivacyRow();
+
+  @override
+  State<_AdPrivacyRow> createState() => _AdPrivacyRowState();
+}
+
+class _AdPrivacyRowState extends State<_AdPrivacyRow> {
+  late final Future<bool> _required = context
+      .read<AppServices>()
+      .ads
+      .privacyOptionsRequired();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    return FutureBuilder<bool>(
+      future: _required,
+      builder: (context, snap) => snap.data != true
+          ? const SizedBox.shrink()
+          : _LinkRow(
+              icon: Icons.privacy_tip_rounded,
+              color: t.info,
+              label: 'Ad privacy choices',
+              onTap: () => context.read<AppServices>().ads.showPrivacyOptions(),
+            ),
     );
   }
 }

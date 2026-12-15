@@ -25,7 +25,7 @@ void main() {
       MergePathApp(services: await _services(), initialRoute: Routes.home),
     );
     await tester.pumpAndSettle();
-    expect(find.text('MERGE'), findsOneWidget);
+    expect(find.text('KING'), findsOneWidget);
     expect(find.text('EASY'), findsOneWidget);
     expect(find.text('MEDIUM'), findsOneWidget);
     expect(find.text('HARD'), findsOneWidget);

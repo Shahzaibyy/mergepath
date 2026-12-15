@@ -1,4 +1,6 @@
-# Merge Path
+# Kingtile: Merge Number Puzzle
+
+Package `io.github.shahzaibyy.kingtile` · site and privacy policy: https://shahzaibyy.github.io/mergepath/ (served from the `gh-pages` branch).
 
 A drag-to-merge puzzle game built with Flutter and Flame. Gameplay works fully
 offline. The only network user is Google AdMob (`google_mobile_ads`), which
@@ -172,8 +174,19 @@ flutter build apk --release
 flutter build ios --release                # on macOS with Xcode
 ```
 
-The platform folders were created with `flutter create --org com.example --platforms android,ios`.
-Before you publish, change the bundle id (`com.example.merge_path`) and app icons.
+### Icons and store images
+
+Sources are in `branding/` (`kingtile_icon.svg`, adaptive `adaptive_foreground.svg` /
+`adaptive_background.svg`, `feature_graphic.svg`). `branding/build_icons.sh` regenerates the Android
+mipmaps (adaptive + legacy + round), the iOS AppIcon set and `branding/store/` (512 Play icon,
+1024x500 feature graphic).
+
+### Release signing
+
+Release builds are signed with the upload key named in `android/key.properties` (git-ignored). The
+keystore lives outside the repo at `~/keys/kingtile-upload.jks`, with a copy of the properties in
+`~/keys/kingtile-key.properties`. **Back both up.** Without `key.properties` the release build falls
+back to the debug key, which Play rejects. Use Play App Signing so a lost upload key can be reset.
 
 ## 7. Before you ship
 
@@ -185,4 +198,6 @@ Before you publish, change the bundle id (`com.example.merge_path`) and app icon
 - Play Console: Data safety must declare advertising ID / device identifiers (AdMob), and the
   "Contains ads" flag must be on.
 - Replace the placeholder sounds in `assets/audio/` and keep the file names.
-- Add your contact details to the Privacy Policy text.
+- Keep the in-app Privacy screen and `gh-pages:privacy/index.html` in sync.
+- For AdMob `app-ads.txt`, publish it at the root of https://shahzaibyy.github.io/ (a
+  `Shahzaibyy.github.io` repo), since `/mergepath/app-ads.txt` is not a domain root.

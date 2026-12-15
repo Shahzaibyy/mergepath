@@ -75,6 +75,13 @@ abstract interface class AdService {
 
   /// Whether banner ads may be requested (SDK started and consent allows).
   bool get bannersAllowed;
+
+  /// True where the law requires an in-app way to change ad consent
+  /// (EEA, UK, Switzerland). Settings shows "Ad privacy choices" then.
+  Future<bool> privacyOptionsRequired();
+
+  /// Opens Google's consent form so the player can change their choice.
+  Future<void> showPrivacyOptions();
 }
 
 /// AdMob implementation with pre-loading and simple frequency capping.
@@ -195,6 +202,37 @@ class AdMobAdService implements AdService {
   }
 
   @override
+  Future<bool> privacyOptionsRequired() async {
+    try {
+      await initialize();
+      return await ConsentInformation.instance
+              .getPrivacyOptionsRequirementStatus() ==
+          PrivacyOptionsRequirementStatus.required;
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> showPrivacyOptions() async {
+    final done = Completer<void>();
+    try {
+      await ConsentForm.showPrivacyOptionsForm((_) {
+        if (!done.isCompleted) done.complete();
+      });
+    } on Object catch (e) {
+      debugPrint('Privacy options failed: $e');
+      if (!done.isCompleted) done.complete();
+    }
+    await done.future;
+    _canRequest = await ConsentInformation.instance.canRequestAds();
+    if (_canRequest && !_started) {
+      _init = null;
+      await initialize();
+    }
+  }
+
+  @override
   Future<RewardOutcome> showRewarded() async {
     final ad = _rewarded;
     if (ad == null) {
@@ -274,6 +312,15 @@ class FakeAdService implements AdService {
 
   @override
   bool get bannersAllowed => false;
+
+  bool privacyRequired = false;
+  int privacyShown = 0;
+
+  @override
+  Future<bool> privacyOptionsRequired() async => privacyRequired;
+
+  @override
+  Future<void> showPrivacyOptions() async => privacyShown++;
 
   @override
   Future<RewardOutcome> showRewarded() async {

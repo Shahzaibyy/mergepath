@@ -1,4 +1,4 @@
-/// Pure Dart game rules for Merge Path. Safe to import from tests and tools
+/// Pure Dart game rules for Kingtile. Safe to import from tests and tools
 /// without Flutter or Flame.
 library;
 

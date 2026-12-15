@@ -521,7 +521,7 @@ class _MiniTilePainter extends CustomPainter {
   bool shouldRepaint(_MiniTilePainter old) => old.t != t || old.value != value;
 }
 
-/// "MERGE / PATH" wordmark.
+/// "KING / TILE" wordmark.
 class GameLogo extends StatelessWidget {
   const GameLogo({super.key, this.fontSize = 44});
   final double fontSize;
@@ -545,8 +545,8 @@ class GameLogo extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('MERGE', style: style(t.info)),
-        Text('PATH', style: style(t.danger)),
+        Text('KING', style: style(t.warning)),
+        Text('TILE', style: style(t.danger)),
       ],
     );
   }

@@ -41,7 +41,7 @@ class MergePathApp extends StatelessWidget {
             return GameThemeScope(
               theme: theme,
               child: MaterialApp(
-                title: 'Merge Path',
+                title: 'Kingtile',
                 debugShowCheckedModeBanner: false,
                 theme: buildAppTheme(theme),
                 initialRoute: initialRoute,
