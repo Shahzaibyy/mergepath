@@ -1,0 +1,28 @@
+name: merge_path
+description: "Merge Path: a 100% offline drag-to-merge puzzle built with Flutter and Flame."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.3
+
+# Offline-safe dependencies only: no Firebase, analytics, ads or HTTP clients.
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0          # Material widgets (split out of the SDK in Flutter 3.47+)
+  flame: ^1.38.2                # Game loop, components, effects, particles
+  flame_audio: ^2.12.2          # Local SFX + music (wraps audioplayers)
+  flutter_bloc: ^9.1.3          # Cubits for app and game state
+  shared_preferences: ^2.5.6    # On-device key/value storage
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flame_test: ^2.3.1
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/audio/

@@ -1,0 +1,77 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:flame/components.dart';
+import 'package:flame/game.dart';
+
+import '../../../../core/theme/game_theme_config.dart';
+import '../../application/game_cubit.dart';
+import '../../domain/domain.dart';
+import 'board_component.dart';
+
+/// Flame game for the puzzle board.
+///
+/// It knows nothing about rules: it renders the board, turns drags into
+/// [Move] requests via [onMoveRequested], and plays back [BoardCommand]s
+/// from the game cubit. Flutter widgets (via `GameWidget`) draw the HUD.
+class MergePathGame extends FlameGame<World> {
+  MergePathGame({
+    required this.theme,
+    required this.gridSize,
+    required this.onMoveRequested,
+    required Stream<BoardCommand> commands,
+    this.onReady,
+  }) : _commandStream = commands,
+       super(world: World());
+
+  final int gridSize;
+  final void Function(Move move) onMoveRequested;
+
+  /// Called once the board is mounted and listening for commands.
+  final void Function()? onReady;
+  final Stream<BoardCommand> _commandStream;
+  StreamSubscription<BoardCommand>? _sub;
+
+  /// Active skin. Assigning swaps it live: components read it every frame.
+  GameThemeConfig theme;
+
+  /// False while an overlay is showing.
+  bool inputEnabled = true;
+
+  late final BoardComponent board;
+
+  @override
+  Color backgroundColor() => const Color(0x00000000);
+
+  @override
+  Future<void> onLoad() async {
+    board = BoardComponent(gridSize: gridSize);
+    await world.add(board);
+    // Fit the board (plus a small margin) into whatever space the widget has.
+    camera.viewfinder
+      ..anchor = Anchor.center
+      ..position = Vector2.zero()
+      ..visibleGameSize = board.size * 1.04;
+    _sub = _commandStream.listen(_handle);
+    onReady?.call();
+  }
+
+  void _handle(BoardCommand c) {
+    switch (c) {
+      case SyncBoard(:final board):
+        this.board.sync(board);
+      case AnimateEvents(:final events):
+        board.animate(events);
+      case RejectMove(:final from):
+        board.reject(from);
+      case ShowHint(:final move):
+        board.showHint(move);
+    }
+  }
+
+  @override
+  void onRemove() {
+    _sub?.cancel();
+    super.onRemove();
+  }
+}
