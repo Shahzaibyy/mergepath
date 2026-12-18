@@ -4,15 +4,13 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-/// Ad unit ids. The defaults are Google's public **test** ids, which always
-/// fill and never pay. Pass your real AdMob ids at build time:
+/// Ad unit ids.
 ///
-/// ```
-/// flutter build appbundle \
-///   --dart-define=ADMOB_REWARDED=ca-app-pub-xxx/yyy \
-///   --dart-define=ADMOB_INTERSTITIAL=ca-app-pub-xxx/zzz \
-///   --dart-define=ADMOB_BANNER=ca-app-pub-xxx/www
-/// ```
+/// Release builds use Kingtile's real AdMob units. Debug and profile builds
+/// use Google's public test units, so developing and QA never taps a live
+/// ad (AdMob treats that as invalid traffic and can limit the account).
+/// A `--dart-define=ADMOB_BANNER=...` (or _INTERSTITIAL / _REWARDED) still
+/// overrides either.
 ///
 /// The AdMob *app* id lives in android/gradle.properties (`admobAppId`).
 abstract final class AdUnits {
@@ -20,28 +18,53 @@ abstract final class AdUnits {
   static const _interstitial = String.fromEnvironment('ADMOB_INTERSTITIAL');
   static const _banner = String.fromEnvironment('ADMOB_BANNER');
 
+  /// Kingtile on AdMob (publisher pub-4247365943227107).
+  static const realBanner = 'ca-app-pub-4247365943227107/9034382217';
+  static const realInterstitial = 'ca-app-pub-4247365943227107/5247501243';
+
+  /// Rewarded unit: not created yet. Until it is, release builds fall back
+  /// to the test unit and [usingTestIds] stays true.
+  static const realRewarded = '';
+
   static bool get _ios => !kIsWeb && Platform.isIOS;
 
-  static String get rewarded => _rewarded.isNotEmpty
-      ? _rewarded
-      : (_ios
-            ? 'ca-app-pub-3940256099942544/1712485313'
-            : 'ca-app-pub-3940256099942544/5224354917');
+  static String _pick(
+    String define,
+    String real,
+    String testAndroid,
+    String testIos,
+  ) {
+    if (define.isNotEmpty) return define;
+    if (kReleaseMode && real.isNotEmpty && !_ios) return real;
+    return _ios ? testIos : testAndroid;
+  }
 
-  static String get interstitial => _interstitial.isNotEmpty
-      ? _interstitial
-      : (_ios
-            ? 'ca-app-pub-3940256099942544/4411468910'
-            : 'ca-app-pub-3940256099942544/1033173712');
+  static String get rewarded => _pick(
+    _rewarded,
+    realRewarded,
+    'ca-app-pub-3940256099942544/5224354917',
+    'ca-app-pub-3940256099942544/1712485313',
+  );
 
-  static String get banner => _banner.isNotEmpty
-      ? _banner
-      : (_ios
-            ? 'ca-app-pub-3940256099942544/2934735716'
-            : 'ca-app-pub-3940256099942544/9214589741');
+  static String get interstitial => _pick(
+    _interstitial,
+    realInterstitial,
+    'ca-app-pub-3940256099942544/1033173712',
+    'ca-app-pub-3940256099942544/4411468910',
+  );
 
-  static bool get usingTestIds =>
-      _rewarded.isEmpty || _interstitial.isEmpty || _banner.isEmpty;
+  static String get banner => _pick(
+    _banner,
+    realBanner,
+    'ca-app-pub-3940256099942544/9214589741',
+    'ca-app-pub-3940256099942544/2934735716',
+  );
+
+  static bool get usingTestIds => [
+    rewarded,
+    interstitial,
+    banner,
+  ].any((id) => id.startsWith('ca-app-pub-3940256099942544'));
 }
 
 /// Result of asking the player to watch a rewarded ad.
@@ -90,7 +113,16 @@ class AdMobAdService implements AdService {
     this.interstitialEvery = 3,
     this.minInterstitialGap = const Duration(seconds: 90),
     this.firstInterstitialAfter = 3,
+    this.onFullScreen,
   });
+
+  /// Called with true when a full-screen ad opens and false when it closes,
+  /// so the game can pause its music under the ad.
+  final void Function(bool showing)? onFullScreen;
+
+  /// A loaded ad is only valid for an hour; older ones are thrown away and
+  /// reloaded instead of failing to show.
+  static const _maxAdAge = Duration(minutes: 55);
 
   /// Show an interstitial at most once every [interstitialEvery] levels...
   final int interstitialEvery;
@@ -110,7 +142,17 @@ class AdMobAdService implements AdService {
   bool _loadingInterstitial = false;
   int _rewardedRetry = 0;
   DateTime? _lastInterstitial;
+  DateTime? _rewardedLoadedAt;
+  DateTime? _interstitialLoadedAt;
+
+  /// Last time any full-screen ad closed: no interstitial right after the
+  /// player chose to watch a rewarded one.
+  DateTime? _lastFullScreen;
+  int _interstitialRetry = 0;
   int _levelsFinished = 0;
+
+  static bool _stale(DateTime? loadedAt) =>
+      loadedAt == null || DateTime.now().difference(loadedAt) > _maxAdAge;
 
   @override
   bool get rewardedReady => _rewarded != null;
@@ -174,6 +216,7 @@ class AdMobAdService implements AdService {
           _loadingRewarded = false;
           _rewardedRetry = 0;
           _rewarded = ad;
+          _rewardedLoadedAt = DateTime.now();
         },
         onAdFailedToLoad: (e) {
           _loadingRewarded = false;
@@ -194,9 +237,18 @@ class AdMobAdService implements AdService {
       adLoadCallback: InterstitialAdLoadCallback(
         onAdLoaded: (ad) {
           _loadingInterstitial = false;
+          _interstitialRetry = 0;
           _interstitial = ad;
+          _interstitialLoadedAt = DateTime.now();
         },
-        onAdFailedToLoad: (_) => _loadingInterstitial = false,
+        onAdFailedToLoad: (_) {
+          _loadingInterstitial = false;
+          // Same back-off as rewarded: 2s, 4s ... 64s.
+          final wait = Duration(
+            seconds: 1 << (++_interstitialRetry).clamp(1, 6),
+          );
+          Timer(wait, _loadInterstitial);
+        },
       ),
     );
   }
@@ -234,6 +286,10 @@ class AdMobAdService implements AdService {
 
   @override
   Future<RewardOutcome> showRewarded() async {
+    if (_rewarded != null && _stale(_rewardedLoadedAt)) {
+      unawaited(_rewarded!.dispose());
+      _rewarded = null;
+    }
     final ad = _rewarded;
     if (ad == null) {
       _loadRewarded();
@@ -243,9 +299,11 @@ class AdMobAdService implements AdService {
     final result = Completer<RewardOutcome>();
     var earned = false;
     ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (_) => onFullScreen?.call(true),
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         _loadRewarded();
+        _closed();
         if (!result.isCompleted) {
           result.complete(
             earned ? RewardOutcome.earned : RewardOutcome.skipped,
@@ -255,6 +313,7 @@ class AdMobAdService implements AdService {
       onAdFailedToShowFullScreenContent: (ad, _) {
         ad.dispose();
         _loadRewarded();
+        _closed();
         if (!result.isCompleted) result.complete(RewardOutcome.unavailable);
       },
     );
@@ -262,9 +321,22 @@ class AdMobAdService implements AdService {
     return result.future;
   }
 
+  void _closed() {
+    _lastFullScreen = DateTime.now();
+    onFullScreen?.call(false);
+  }
+
+  /// Interstitials only at a natural break (leaving a finished level), not
+  /// in the first [firstInterstitialAfter] levels, at most every
+  /// [interstitialEvery] levels, never within [minInterstitialGap] of the
+  /// last one, and never within a minute of any full-screen ad.
   @override
   Future<void> maybeShowInterstitial() async {
     final levelsCompleted = ++_levelsFinished;
+    if (_interstitial != null && _stale(_interstitialLoadedAt)) {
+      unawaited(_interstitial!.dispose());
+      _interstitial = null;
+    }
     final ad = _interstitial;
     if (ad == null) {
       _loadInterstitial();
@@ -276,18 +348,26 @@ class AdMobAdService implements AdService {
     if (last != null && DateTime.now().difference(last) < minInterstitialGap) {
       return;
     }
+    final anyAd = _lastFullScreen;
+    if (anyAd != null &&
+        DateTime.now().difference(anyAd) < const Duration(seconds: 60)) {
+      return;
+    }
     _interstitial = null;
     _lastInterstitial = DateTime.now();
     final closed = Completer<void>();
     ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (_) => onFullScreen?.call(true),
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         _loadInterstitial();
+        _closed();
         if (!closed.isCompleted) closed.complete();
       },
       onAdFailedToShowFullScreenContent: (ad, _) {
         ad.dispose();
         _loadInterstitial();
+        _closed();
         if (!closed.isCompleted) closed.complete();
       },
     );

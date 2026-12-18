@@ -56,12 +56,16 @@ class TilesMerged extends BoardEvent {
     required this.from,
     required this.at,
     required this.newValue,
+    this.points = 0,
   });
   final int consumedId;
   final int survivorId;
   final Position from;
   final Position at;
   final int newValue;
+
+  /// Score this merge earned (shown as "+N" where it lands).
+  final int points;
 }
 
 /// A new tile appeared.
@@ -83,4 +87,10 @@ enum MoveRejection {
   emptySource,
   valueMismatch,
   gameOver,
+
+  /// Quick Merge with no matching neighbours on the board.
+  noPairs,
+
+  /// Quick Merge with no uses left this level.
+  noQuickMerges,
 }

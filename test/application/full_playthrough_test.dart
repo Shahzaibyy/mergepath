@@ -14,8 +14,14 @@ import 'package:merge_path/features/levels/progress_cubit.dart';
 /// Medium and Hard late levels run 300-400 moves, which is where players
 /// saw crashes.
 void main() {
-  for (final d in Difficulty.values) {
-    for (final level in LevelCatalog.levelsFor(d)) {
+  final levels = [
+    for (final d in Difficulty.values) ...LevelCatalog.levelsFor(d),
+    StreakLevels.timeAttack(1),
+    StreakLevels.bigBlock(2),
+  ];
+  for (final level in levels) {
+    {
+      final d = level.difficulty;
       late GameCubit cubit;
       late ProgressCubit progress;
 
@@ -35,6 +41,7 @@ void main() {
           theme: ThemeRegistry.pastelGummy,
           gridSize: level.boardSize,
           goal: level.goal,
+          valueScale: level.spawnBase ~/ 2,
           commands: cubit.commands,
           onMoveRequested: cubit.move,
           onReady: cubit.attach,
@@ -43,7 +50,8 @@ void main() {
       }
 
       testWithGame<MergePathGame>(
-        '${d.label} level ${level.number} (goal ${level.goal}) plays to the end',
+        '${level.mode.isStreak ? level.mode.name : d.label} level '
+        '${level.number} (goal ${level.goal}) plays to the end',
         create,
         (game) async {
           const solver = HintSolver();
@@ -51,13 +59,16 @@ void main() {
           while (cubit.state.game.status == GameStatus.playing &&
               moves < 2000) {
             final g = cubit.state.game;
-            final m = solver.suggest(g.board, goal: g.level.goal)!;
+            final m = solver.suggestFor(g)!;
             await cubit.move(m);
             moves++;
             // Exercise undo and hint now and then (free, token or ad).
             if (moves % 37 == 0) await cubit.undo();
             if (moves % 53 == 0) await cubit.hint();
+            if (moves % 71 == 0) await cubit.quickMerge();
             await Future<void>.delayed(Duration.zero);
+            // Streak levels: half a second of clock per move.
+            cubit.advanceClock(500);
             game.update(moves.isEven ? 1 / 60 : 0.3);
             await game.ready();
           }
@@ -66,6 +77,9 @@ void main() {
           }
           await game.ready();
 
+          // Every level has a proven winning line (see seedSalts). Undo
+          // and hint along the way change the spawns, so a loss here can
+          // only come from them; still, all 36 should end in a win.
           final status = cubit.state.game.status;
           expect(status, isNot(GameStatus.playing));
           expect(cubit.state.result, isNotNull);

@@ -20,6 +20,8 @@ class LevelCompleteOverlay extends StatelessWidget {
     final level = state.game.level;
     final result = state.result!;
     final hasNext = LevelCatalog.hasNext(level);
+    final streak = level.mode.isStreak;
+    final scale = level.spawnBase ~/ 2;
     return OverlayScrim(
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: 0.6, end: 1),
@@ -27,27 +29,34 @@ class LevelCompleteOverlay extends StatelessWidget {
         curve: Curves.elasticOut,
         builder: (_, s, child) => Transform.scale(scale: s, child: child),
         child: ModalCard(
-          title: 'Level Complete!',
-          color: t.success,
+          title: streak ? 'Streak Cleared!' : 'Level Complete!',
+          color: streak ? t.warning : t.success,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < 3; i++)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: i == 1 ? 12 : 0),
-                      child: Icon(
-                        Icons.star_rounded,
-                        size: i == 1 ? 56 : 44,
-                        color: i < result.stars
-                            ? const Color(0xFFFFC93C)
-                            : t.slotColor,
+              if (streak)
+                const Icon(
+                  Icons.workspace_premium_rounded,
+                  size: 64,
+                  color: Color(0xFFFFC93C),
+                )
+              else
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: i == 1 ? 12 : 0),
+                        child: Icon(
+                          Icons.star_rounded,
+                          size: i == 1 ? 56 : 44,
+                          color: i < result.stars
+                              ? const Color(0xFFFFC93C)
+                              : t.slotColor,
+                        ),
                       ),
-                    ),
-                ],
-              ),
+                  ],
+                ),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
@@ -57,10 +66,14 @@ class LevelCompleteOverlay extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    MiniTile(value: level.goal, size: 76),
+                    MiniTile(value: level.goal, size: 76, scale: scale),
                     const SizedBox(height: 8),
                     Text(
-                      'GOAL REACHED!',
+                      switch (level.mode) {
+                        GameMode.bigBlock => 'ONE BIG BLOCK!',
+                        GameMode.timeAttack => 'BEAT THE CLOCK!',
+                        GameMode.classic => 'GOAL REACHED!',
+                      },
                       style: TextStyle(
                         fontWeight: FontWeight.w900,
                         color: t.textPrimary,
@@ -72,6 +85,19 @@ class LevelCompleteOverlay extends StatelessWidget {
                       label: 'Score',
                       value: formatNumber(state.game.score),
                     ),
+                    if (!streak) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '${state.game.moves} moves • par '
+                        '${LevelCatalog.parFor(level)}'
+                        '${result.stars < 3 ? ' for ★★★' : ''}',
+                        style: TextStyle(
+                          color: t.textSecondary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
                     if (result.tokensEarned > 0) ...[
                       const SizedBox(height: 8),
                       Text(
@@ -82,12 +108,34 @@ class LevelCompleteOverlay extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (!streak) ...[
+                      const SizedBox(height: 12),
+                      StreakPips(
+                        count: result.winStreak,
+                        total: StreakLevels.winsNeeded,
+                        size: 20,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        result.winStreak >= StreakLevels.winsNeeded
+                            ? 'Streak level unlocked!'
+                            : 'Win streak ${result.winStreak}/'
+                                  '${StreakLevels.winsNeeded}',
+                        style: TextStyle(
+                          color: result.winStreak >= StreakLevels.winsNeeded
+                              ? t.warning
+                              : t.textSecondary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
               const SizedBox(height: 16),
               ChunkyButton(
-                label: hasNext ? 'Next Level' : 'All Levels',
+                label: hasNext ? 'Next Level' : 'Level Map',
                 icon: Icons.arrow_forward_rounded,
                 color: t.success,
                 onPressed: () async {
@@ -104,7 +152,7 @@ class LevelCompleteOverlay extends StatelessWidget {
                   } else {
                     nav.pushReplacementNamed(
                       Routes.levels,
-                      arguments: level.difficulty,
+                      arguments: streak ? null : level.difficulty,
                     );
                   }
                 },

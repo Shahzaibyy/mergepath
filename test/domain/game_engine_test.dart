@@ -74,7 +74,7 @@ void main() {
       final b = engine.newGame(level);
       expect(a.board.toValues(), b.board.toValues());
       expect(a.board.size, 4);
-      expect(level.goal, 64);
+      expect(level.goal, 256);
     });
 
     test('always offers a merge on the first turn', () {
@@ -235,6 +235,19 @@ void main() {
         s = (engine.apply(s, m) as MoveAccepted).state;
       }
       expect(s.status, GameStatus.won, reason: d.name);
+    }
+  });
+
+  test('every catalogue level has a proven winning line', () {
+    const solver = HintSolver();
+    for (final d in Difficulty.values) {
+      for (final level in LevelCatalog.levelsFor(d)) {
+        var s = engine.newGame(level);
+        while (s.status == GameStatus.playing && s.moves < 5000) {
+          s = (engine.apply(s, solver.suggestFor(s)!) as MoveAccepted).state;
+        }
+        expect(s.status, GameStatus.won, reason: level.id);
+      }
     }
   });
 

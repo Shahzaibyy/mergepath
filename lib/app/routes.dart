@@ -6,7 +6,7 @@ import '../features/home/home_screen.dart';
 import '../features/home/splash_screen.dart';
 import '../features/leaderboard/leaderboard_screen.dart';
 import '../features/legal/privacy_policy_screen.dart';
-import '../features/levels/level_select_screen.dart';
+import '../features/levels/level_map_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/themes/theme_picker_screen.dart';
 
@@ -24,7 +24,7 @@ abstract final class Routes {
     final Widget page = switch (s.name) {
       splash => const SplashScreen(),
       home => const HomeScreen(),
-      levels => LevelSelectScreen(
+      levels => LevelMapScreen(
         initial: s.arguments is Difficulty ? s.arguments! as Difficulty : null,
       ),
       game => GameScreen(level: s.arguments! as LevelConfig),

@@ -1,4 +1,4 @@
-/// Rules for the Undo / Hint buttons.
+/// Rules for the Undo / Hint buttons and for stars.
 ///
 /// Each level grants a few free uses. When they run out the player spends
 /// tokens earned from stars, and when those run out too they can watch a
@@ -25,10 +25,12 @@ class AssistPolicy {
     return const AssistQuote.ad();
   }
 
-  /// 3 stars with no assists, 2 with up to two, otherwise 1.
-  int starsFor({required int assistsUsed}) {
-    if (assistsUsed == 0) return 3;
-    if (assistsUsed <= 2) return 2;
+  /// Stars measure efficiency, not whether help was used: 3 at or under
+  /// [par] moves, 2 within 1.5x par, otherwise 1. Undo (it rewinds the move
+  /// count), Hint and Quick Merge (one move for many merges) can all help.
+  int starsFor({required int moves, required int par}) {
+    if (moves <= par) return 3;
+    if (moves * 2 <= par * 3) return 2;
     return 1;
   }
 }

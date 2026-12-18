@@ -20,31 +20,35 @@ class ThemePickerScreen extends StatelessWidget {
     final selected = context.watch<SettingsCubit>().state.themeId;
     final progress = context.watch<ProgressCubit>().state;
     final stars = progress.totalStars;
-    return Scaffold(
-      body: GameBackground(
-        child: SafeArea(
-          child: Column(
-            children: [
-              const ScreenHeader(title: 'Themes'),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    for (final theme in ThemeRegistry.all)
-                      _ThemeCard(
-                        theme: theme,
-                        selected: theme.id == selected,
-                        unlocked: ThemeRegistry.isUnlocked(
-                          theme,
-                          totalStars: stars,
-                          adUnlocked: progress.adUnlockedThemes,
+    // A messenger of its own: the unlock snackbar lives and dies with this
+    // screen instead of following the player into the game.
+    return ScaffoldMessenger(
+      child: Scaffold(
+        body: GameBackground(
+          child: SafeArea(
+            child: Column(
+              children: [
+                const ScreenHeader(title: 'Themes'),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      for (final theme in ThemeRegistry.all)
+                        _ThemeCard(
+                          theme: theme,
+                          selected: theme.id == selected,
+                          unlocked: ThemeRegistry.isUnlocked(
+                            theme,
+                            totalStars: stars,
+                            adUnlocked: progress.adUnlockedThemes,
+                          ),
+                          stars: stars,
                         ),
-                        stars: stars,
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -61,6 +65,11 @@ class _ThemeCard extends StatelessWidget {
         content: Text(
           'Earn $need more ★ to unlock ${theme.name}, or watch an ad.',
         ),
+        // An action makes SnackBar persist by default; this one must time
+        // out like any other message.
+        persist: false,
+        duration: const Duration(seconds: 4),
+        behavior: SnackBarBehavior.floating,
         action: SnackBarAction(
           label: 'WATCH AD',
           onPressed: () async {
@@ -79,6 +88,7 @@ class _ThemeCard extends StatelessWidget {
                         ? 'Watch the whole ad to unlock the theme.'
                         : 'No ad available right now. Try again later.',
                   ),
+                  behavior: SnackBarBehavior.floating,
                 ),
               );
             }

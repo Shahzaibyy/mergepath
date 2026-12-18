@@ -3,6 +3,9 @@ import 'level_config.dart';
 
 enum GameStatus { playing, won, lost }
 
+/// Why a level was lost; decides the copy and the continue offer.
+enum LossReason { noMoves, timeUp, outOfMoves }
+
 /// The part of the game that undo restores: everything that a move changes.
 class BoardSnapshot {
   const BoardSnapshot({
@@ -51,6 +54,10 @@ class GameState {
     this.history = const [],
     this.undosUsed = 0,
     this.hintsUsed = 0,
+    this.quickMergesUsed = 0,
+    this.timeLeftMs,
+    this.bonusMoves = 0,
+    this.continues = 0,
   });
 
   final LevelConfig level;
@@ -62,12 +69,40 @@ class GameState {
   final int undosUsed;
   final int hintsUsed;
 
+  /// Quick Merge uses this attempt. Not part of [BoardSnapshot], so undoing
+  /// a Quick Merge never refunds it.
+  final int quickMergesUsed;
+
+  /// Time attack clock. Like [quickMergesUsed] it is outside the snapshot:
+  /// undo restores the board, not the time.
+  final int? timeLeftMs;
+
+  /// Extra moves granted by a continue (move-limited levels).
+  final int bonusMoves;
+
+  /// Continues taken after a loss this attempt.
+  final int continues;
+
   Board get board => current.board;
   int get score => current.score;
   int get moves => current.moves;
   int get combo => current.combo;
   bool get canUndo => history.isNotEmpty;
-  int get assistsUsed => undosUsed + hintsUsed;
+
+  int get quickMergesLeft =>
+      (level.quickMerges - quickMergesUsed).clamp(0, level.quickMerges);
+
+  /// Moves left on a move-limited level, otherwise null.
+  int? get movesLeft => level.hasMoveLimit
+      ? (level.moveLimit + bonusMoves - moves).clamp(0, 1 << 30)
+      : null;
+
+  LossReason? get lossReason {
+    if (status != GameStatus.lost) return null;
+    if (level.hasClock && (timeLeftMs ?? 1) <= 0) return LossReason.timeUp;
+    if (movesLeft == 0) return LossReason.outOfMoves;
+    return LossReason.noMoves;
+  }
 
   GameState copyWith({
     BoardSnapshot? current,
@@ -75,6 +110,10 @@ class GameState {
     List<BoardSnapshot>? history,
     int? undosUsed,
     int? hintsUsed,
+    int? quickMergesUsed,
+    int? timeLeftMs,
+    int? bonusMoves,
+    int? continues,
   }) => GameState(
     level: level,
     current: current ?? this.current,
@@ -82,6 +121,10 @@ class GameState {
     history: history ?? this.history,
     undosUsed: undosUsed ?? this.undosUsed,
     hintsUsed: hintsUsed ?? this.hintsUsed,
+    quickMergesUsed: quickMergesUsed ?? this.quickMergesUsed,
+    timeLeftMs: timeLeftMs ?? this.timeLeftMs,
+    bonusMoves: bonusMoves ?? this.bonusMoves,
+    continues: continues ?? this.continues,
   );
 
   Map<String, dynamic> toJson() => {
@@ -91,6 +134,10 @@ class GameState {
     'history': [for (final h in history) h.toJson()],
     'undos': undosUsed,
     'hints': hintsUsed,
+    'qm': quickMergesUsed,
+    'time': ?timeLeftMs,
+    'bonus': bonusMoves,
+    'cont': continues,
   };
 
   static GameState fromJson(Map<String, dynamic> json) => GameState(
@@ -103,5 +150,9 @@ class GameState {
     ],
     undosUsed: json['undos'] as int? ?? 0,
     hintsUsed: json['hints'] as int? ?? 0,
+    quickMergesUsed: json['qm'] as int? ?? 0,
+    timeLeftMs: json['time'] as int?,
+    bonusMoves: json['bonus'] as int? ?? 0,
+    continues: json['cont'] as int? ?? 0,
   );
 }

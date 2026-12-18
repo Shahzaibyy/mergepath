@@ -42,4 +42,6 @@ class SettingsCubit extends Cubit<AppSettings> {
   Future<void> selectTheme(String id) => _update(state.copyWith(themeId: id));
   Future<void> markTutorialSeen() =>
       _update(state.copyWith(seenTutorial: true));
+  Future<void> markQuickMergeTipSeen() =>
+      _update(state.copyWith(seenQuickMergeTip: true));
 }

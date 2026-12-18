@@ -19,6 +19,14 @@ void _tick(BuildContext context) {
 }
 
 /// "1 token", "3 tokens".
+/// Tile label: full digits up to 9999, then 16K, 64K ... 1M. Powers of two
+/// from 16384 up are exact multiples of 1024, so "K" here means 1024.
+String formatTileValue(int v) {
+  if (v < 10000) return '$v';
+  if (v < 1 << 20) return '${v >> 10}K';
+  return '${v >> 20}M';
+}
+
 String tokensLabel(int n) => '$n Undo/Hint token${n == 1 ? '' : 's'}';
 
 /// Theme gradient with a few floating confetti dots, as in the mockups.
@@ -90,7 +98,15 @@ class ChunkyButton extends StatefulWidget {
     this.height = 56,
     this.expand = true,
     this.textColor = Colors.white,
+    this.vertical = false,
+    this.glow = false,
   });
+
+  /// Icon above a small label: fits three buttons in one row on a phone.
+  final bool vertical;
+
+  /// Soft halo in the button colour, e.g. "Quick Merge is ready".
+  final bool glow;
 
   final String label;
   final Color color;
@@ -114,28 +130,57 @@ class _ChunkyButtonState extends State<ChunkyButton> {
     final base = enabled ? widget.color : Colors.grey.shade400;
     final depth = widget.height * 0.1;
     final shadow = Color.lerp(base, Colors.black, 0.22)!;
-    final content = Row(
-      mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (widget.icon != null) ...[
-          Icon(widget.icon, color: widget.textColor, size: widget.height * 0.4),
-          const SizedBox(width: 8),
-        ],
-        Flexible(
-          child: Text(
-            widget.label.toUpperCase(),
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: widget.textColor,
-              fontWeight: FontWeight.w900,
-              fontSize: widget.height * 0.3,
-              letterSpacing: 0.8,
-            ),
-          ),
-        ),
-      ],
-    );
+    final Widget content = widget.vertical
+        ? Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (widget.icon != null)
+                Icon(
+                  widget.icon,
+                  color: widget.textColor,
+                  size: widget.height * 0.4,
+                ),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  widget.label.toUpperCase(),
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: widget.textColor,
+                    fontWeight: FontWeight.w900,
+                    fontSize: widget.height * 0.21,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ],
+          )
+        : Row(
+            mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (widget.icon != null) ...[
+                Icon(
+                  widget.icon,
+                  color: widget.textColor,
+                  size: widget.height * 0.4,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  widget.label.toUpperCase(),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: widget.textColor,
+                    fontWeight: FontWeight.w900,
+                    fontSize: widget.height * 0.3,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+            ],
+          );
     final button = GestureDetector(
       onTapDown: enabled ? (_) => setState(() => _down = true) : null,
       onTapCancel: enabled ? () => setState(() => _down = false) : null,
@@ -150,7 +195,7 @@ class _ChunkyButtonState extends State<ChunkyButton> {
         duration: const Duration(milliseconds: 70),
         height: widget.height,
         margin: EdgeInsets.only(top: _down ? depth : 0),
-        padding: const EdgeInsets.symmetric(horizontal: 18),
+        padding: EdgeInsets.symmetric(horizontal: widget.vertical ? 6 : 18),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(widget.height / 2.4),
           gradient: LinearGradient(
@@ -159,6 +204,12 @@ class _ChunkyButtonState extends State<ChunkyButton> {
             colors: [Color.lerp(base, Colors.white, 0.15)!, base],
           ),
           boxShadow: [
+            if (widget.glow && enabled)
+              BoxShadow(
+                color: base.withValues(alpha: 0.55),
+                blurRadius: 16,
+                spreadRadius: 1,
+              ),
             BoxShadow(color: shadow, offset: Offset(0, _down ? 0 : depth)),
           ],
         ),
@@ -477,11 +528,15 @@ class MiniTile extends StatelessWidget {
     this.size = 56,
     this.theme,
     this.angle = 0,
+    this.scale = 1,
   });
   final int value;
   final double size;
   final GameThemeConfig? theme;
   final double angle;
+
+  /// Colour scale of the level the value belongs to (spawn base / 2).
+  final int scale;
 
   @override
   Widget build(BuildContext context) {
@@ -491,14 +546,21 @@ class MiniTile extends StatelessWidget {
       child: SizedBox.square(
         dimension: size,
         child: CustomPaint(
-          painter: _MiniTilePainter(t, value),
+          painter: _MiniTilePainter(t, value, scale),
           child: Center(
             child: Text(
-              '$value',
+              formatTileValue(value),
+              maxLines: 1,
               style: TextStyle(
                 color: t.tileTextColor,
                 fontWeight: FontWeight.w900,
-                fontSize: size * ('$value'.length > 2 ? 0.32 : 0.42),
+                fontSize:
+                    size *
+                    switch (formatTileValue(value).length) {
+                      <= 2 => 0.42,
+                      3 => 0.32,
+                      _ => 0.26,
+                    },
               ),
             ),
           ),
@@ -509,16 +571,22 @@ class MiniTile extends StatelessWidget {
 }
 
 class _MiniTilePainter extends CustomPainter {
-  _MiniTilePainter(this.t, this.value);
+  _MiniTilePainter(this.t, this.value, this.scale);
   final GameThemeConfig t;
   final int value;
+  final int scale;
 
   @override
-  void paint(Canvas canvas, Size size) =>
-      TilePainter.paint(canvas, Offset.zero & size, t, t.colorFor(value));
+  void paint(Canvas canvas, Size size) => TilePainter.paint(
+    canvas,
+    Offset.zero & size,
+    t,
+    t.colorFor(value, scale: scale),
+  );
 
   @override
-  bool shouldRepaint(_MiniTilePainter old) => old.t != t || old.value != value;
+  bool shouldRepaint(_MiniTilePainter old) =>
+      old.t != t || old.value != value || old.scale != scale;
 }
 
 /// "KING / TILE" wordmark.
@@ -596,4 +664,66 @@ String formatNumber(int n) {
     b.write(s[i]);
   }
   return b.toString();
+}
+
+/// Win-streak progress: one flame per consecutive win, e.g. 3 of 5 lit.
+/// Lit pips pop in with an elastic overshoot as the count grows.
+class StreakPips extends StatelessWidget {
+  const StreakPips({
+    super.key,
+    required this.count,
+    required this.total,
+    this.size = 22,
+  });
+  final int count;
+  final int total;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    return Semantics(
+      label: 'Win streak $count of $total',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < total; i++)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: size * 0.08),
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey('pip$i-${i < count}'),
+                tween: Tween(begin: i < count ? 0.4 : 1, end: 1),
+                duration: Duration(milliseconds: 380 + i * 60),
+                curve: Curves.elasticOut,
+                builder: (_, v, child) =>
+                    Transform.scale(scale: v, child: child),
+                child: Container(
+                  width: size,
+                  height: size,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: i < count ? t.warning : t.slotColor,
+                    boxShadow: i < count
+                        ? [
+                            BoxShadow(
+                              color: t.warning.withValues(alpha: 0.5),
+                              blurRadius: size * 0.4,
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Icon(
+                    Icons.local_fire_department_rounded,
+                    size: size * 0.7,
+                    color: i < count ? Colors.white : t.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

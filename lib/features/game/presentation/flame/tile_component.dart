@@ -4,6 +4,7 @@ import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flutter/painting.dart';
 
+import '../../../../core/widgets/widgets.dart' show formatTileValue;
 import '../../domain/domain.dart';
 import 'board_component.dart';
 import 'merge_path_game.dart';
@@ -109,21 +110,23 @@ class TileComponent extends PositionComponent
       canvas,
       size.toRect(),
       theme,
-      theme.colorFor(value),
+      game.colorFor(value),
       highlighted: highlighted,
     );
     _textPaintFor(theme.id)
-        .render(canvas, '$value', size / 2, anchor: Anchor.center);
+        .render(canvas, _label, size / 2, anchor: Anchor.center);
   }
 
   String? _textKey;
   TextPaint? _textPaint;
+  String _label = '';
 
   TextPaint _textPaintFor(String themeId) {
     final key = '$themeId|$value|${size.x}';
     if (key == _textKey) return _textPaint!;
     final theme = game.theme;
-    final digits = '$value'.length;
+    _label = formatTileValue(value);
+    final digits = _label.length;
     final fontSize =
         size.x *
         switch (digits) {
@@ -388,7 +391,10 @@ class TileComponent extends PositionComponent
 
   /// Glides to [to] carrying the current velocity, then calls [onArrive]
   /// when close enough to read as "landed".
-  void slideTo(Position to, {void Function()? onArrive}) {
+  ///
+  /// [delay] holds the tile still first (Quick Merge ripples pairs out one
+  /// after another).
+  void slideTo(Position to, {void Function()? onArrive, double delay = 0}) {
     if (_dragging) {
       _dragging = false;
       parent.releaseDrag(this);
@@ -398,10 +404,10 @@ class TileComponent extends PositionComponent
     }
     cell = to;
     _motion = SpringParams.slide;
-    _delay = 0;
+    _delay = delay;
     if (onArrive != null) {
       _onArrive = onArrive;
-      _arriveTimeout = 0.35;
+      _arriveTimeout = 0.35 + delay;
     }
   }
 
@@ -418,7 +424,7 @@ class TileComponent extends PositionComponent
   /// harder (the impulse grows with log2 of the value).
   void pop(int newValue) {
     value = newValue;
-    final tier = math.log(newValue) / math.ln2; // 2 -> 1, 1024 -> 10
+    final tier = game.tierOf(newValue); // spawn base -> 1, 2^10 x -> 10
     _scaleSpring = SpringParams.pop;
     _scaleVel += 4.5 + tier * 0.45;
   }

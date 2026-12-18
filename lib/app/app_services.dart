@@ -29,12 +29,20 @@ class AppServices {
   final ScoreRepository scores;
   final GameSessionRepository sessions;
 
-  static Future<AppServices> production() async => AppServices(
-    store: await SharedPrefsKeyValueStore.create(),
-    audio: FlameAudioService(),
-    haptics: PlatformHapticsService(),
-    ads: AdMobAdService(),
-  );
+  static Future<AppServices> production() async {
+    final audio = FlameAudioService();
+    return AppServices(
+      store: await SharedPrefsKeyValueStore.create(),
+      audio: audio,
+      haptics: PlatformHapticsService(),
+      // Music pauses under full-screen ads (AdMob policy: the ad's own
+      // audio must not fight the app's).
+      ads: AdMobAdService(
+        onFullScreen: (showing) =>
+            showing ? audio.pauseMusic() : audio.resumeMusic(),
+      ),
+    );
+  }
 
   /// In-memory, silent services for tests.
   factory AppServices.test() => AppServices(

@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 import 'package:flame/particles.dart';
 
+import '../../../../core/widgets/widgets.dart' show formatNumber;
 import '../../domain/domain.dart';
 import 'juice.dart';
 import 'merge_path_game.dart';
@@ -310,9 +311,18 @@ class BoardComponent extends PositionComponent
     return c;
   }
 
-  void animate(List<BoardEvent> events, {int scoreGained = 0, int combo = 0}) {
+  /// Seconds between pairs in a Quick Merge ripple.
+  static const rippleStep = 0.055;
+
+  void animate(
+    List<BoardEvent> events, {
+    int combo = 0,
+    bool quickMerge = false,
+    int timeBonusMs = 0,
+  }) {
     clearHint();
     _idle = 0;
+    var merges = 0;
     for (final e in events) {
       switch (e) {
         case TileMoved(:final tileId, :final from, :final to):
@@ -327,6 +337,7 @@ class BoardComponent extends PositionComponent
           :final from,
           :final at,
           :final newValue,
+          :final points,
         ):
           final consumed = _tilesById.remove(consumedId);
           final survivor = _tilesById[survivorId];
@@ -339,18 +350,55 @@ class BoardComponent extends PositionComponent
             ..dying = true
             ..priority = 5;
           if (consumed.isDragging) releaseDrag(consumed);
+          // Events arrive sorted outwards from the biggest tile, so a fixed
+          // step reads as a wave travelling across the board.
+          final delay = quickMerge ? merges * rippleStep : 0.0;
+          merges++;
           consumed.slideTo(
             at,
+            delay: delay,
             onArrive: () {
               _discard(consumed);
               if (!survivor.isMounted) return;
               survivor.pop(newValue);
-              _celebrate(at, newValue, scoreGained, combo);
+              _celebrate(at, newValue, points, quickMerge ? 1 : combo);
             },
           );
         case TileSpawned(:final tileId, :final at, :final value):
           _addTile(tileId, value, at).spawnIn(delay: 0.12);
       }
+    }
+    if (quickMerge && merges > 0) {
+      add(
+        ShockwaveComponent(
+          position: size / 2,
+          color: game.theme.info,
+          maxRadius: size.x * 0.62,
+          life: 0.35 + merges * rippleStep,
+        ),
+      );
+      add(
+        ScorePopup(
+          text: merges == 1 ? 'QUICK MERGE' : 'QUICK MERGE x$merges',
+          position: size / 2,
+          color: game.theme.info,
+          fontSize: cellSize * 0.34,
+          rise: cellSize * 0.6,
+          life: 1.0,
+        ),
+      );
+      shake(0.006 * math.min(merges, 6));
+    }
+    if (timeBonusMs > 0) {
+      add(
+        ScorePopup(
+          text: '+${timeBonusMs ~/ 1000}s',
+          position: Vector2(size.x / 2, cellSize * 0.4),
+          color: game.theme.success,
+          fontSize: cellSize * 0.32,
+          rise: cellSize * 0.5,
+        ),
+      );
     }
   }
 
@@ -379,10 +427,12 @@ class BoardComponent extends PositionComponent
 
   void _celebrate(Position at, int value, int scoreGained, int combo) {
     game.onMergeLanded?.call(value, combo);
-    final color = game.theme.colorFor(value);
-    final tier = math.log(value) / math.ln2;
+    final color = game.colorFor(value);
+    // Effects scale with the tile's tier within the level (spawn base = 1),
+    // so a late level with big numbers isn't a constant earthquake.
+    final tier = game.tierOf(value);
     _burst(at, color, tier);
-    if (value >= 32) {
+    if (tier >= 5) {
       add(
         ShockwaveComponent(
           position: cellCenter(at),
@@ -391,11 +441,11 @@ class BoardComponent extends PositionComponent
         ),
       );
     }
-    if (value >= 64) shake(0.012 * (tier - 5).clamp(1, 5));
+    if (tier >= 6) shake(0.012 * (tier - 5).clamp(1, 5));
     if (scoreGained > 0) {
       add(
         ScorePopup(
-          text: '+$scoreGained',
+          text: '+${formatNumber(scoreGained)}',
           position: cellCenter(at) - Vector2(0, cellSize * 0.35),
           color: game.theme.textPrimary,
           fontSize: cellSize * 0.3,

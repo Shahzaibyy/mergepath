@@ -7,6 +7,7 @@ class AppSettings {
     this.haptics = true,
     this.themeId = 'pastel_gummy',
     this.seenTutorial = false,
+    this.seenQuickMergeTip = false,
   });
 
   final bool soundEffects;
@@ -15,18 +16,23 @@ class AppSettings {
   final String themeId;
   final bool seenTutorial;
 
+  /// The one-time "Quick Merge" coach mark was dismissed.
+  final bool seenQuickMergeTip;
+
   AppSettings copyWith({
     bool? soundEffects,
     bool? music,
     bool? haptics,
     String? themeId,
     bool? seenTutorial,
+    bool? seenQuickMergeTip,
   }) => AppSettings(
     soundEffects: soundEffects ?? this.soundEffects,
     music: music ?? this.music,
     haptics: haptics ?? this.haptics,
     themeId: themeId ?? this.themeId,
     seenTutorial: seenTutorial ?? this.seenTutorial,
+    seenQuickMergeTip: seenQuickMergeTip ?? this.seenQuickMergeTip,
   );
 
   Map<String, dynamic> toJson() => {
@@ -35,6 +41,7 @@ class AppSettings {
     'haptics': haptics,
     'theme': themeId,
     'tutorial': seenTutorial,
+    'qmTip': seenQuickMergeTip,
   };
 
   static AppSettings fromJson(Map<String, dynamic>? j) => j == null
@@ -45,6 +52,7 @@ class AppSettings {
           haptics: j['haptics'] as bool? ?? true,
           themeId: j['theme'] as String? ?? 'pastel_gummy',
           seenTutorial: j['tutorial'] as bool? ?? false,
+          seenQuickMergeTip: j['qmTip'] as bool? ?? false,
         );
 }
 

@@ -12,5 +12,6 @@ export 'level_config.dart';
 export 'move.dart';
 export 'position.dart';
 export 'seeded_random.dart';
+export 'streak_levels.dart';
 export 'tile.dart';
 export 'undo_stack.dart';

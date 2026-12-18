@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
@@ -21,6 +22,7 @@ class MergePathGame extends FlameGame<World> {
     required this.gridSize,
     required this.onMoveRequested,
     this.goal = 0,
+    this.valueScale = 1,
     this.onDragCue,
     this.onMergeLanded,
     required Stream<BoardCommand> commands,
@@ -30,6 +32,18 @@ class MergePathGame extends FlameGame<World> {
 
   final int gridSize;
   final int goal;
+
+  /// The level's spawn base / 2: divides values for colour and juice, so
+  /// effects follow a tile's tier within the level.
+  final int valueScale;
+
+  /// Tier of [value] within this level: spawn base -> 1, its double -> 2.
+  double tierOf(int value) {
+    final v = value / (valueScale < 1 ? 1 : valueScale);
+    return v <= 1 ? 0 : math.log(v) / math.ln2;
+  }
+
+  Color colorFor(int value) => theme.colorFor(value, scale: valueScale);
   final void Function(Move move) onMoveRequested;
   final void Function(DragCue cue)? onDragCue;
 
@@ -72,8 +86,18 @@ class MergePathGame extends FlameGame<World> {
     switch (c) {
       case SyncBoard(:final board):
         this.board.sync(board);
-      case AnimateEvents(:final events, :final scoreGained, :final combo):
-        board.animate(events, scoreGained: scoreGained, combo: combo);
+      case AnimateEvents(
+        :final events,
+        :final combo,
+        :final quickMerge,
+        :final timeBonusMs,
+      ):
+        board.animate(
+          events,
+          combo: combo,
+          quickMerge: quickMerge,
+          timeBonusMs: timeBonusMs,
+        );
       case RejectMove(:final move):
         board.reject(move);
       case ShowHint(:final move):

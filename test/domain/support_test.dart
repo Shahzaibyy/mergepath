@@ -35,14 +35,75 @@ void main() {
   });
 
   group('LevelCatalog', () {
-    test('matches the mockups', () {
-      expect(LevelCatalog.level(Difficulty.easy, 1).goal, 16);
+    test('targets start at 32 and double every level', () {
+      expect(LevelCatalog.level(Difficulty.easy, 1).goal, 32);
+      expect(LevelCatalog.level(Difficulty.easy, 2).goal, 64);
+      expect(LevelCatalog.level(Difficulty.easy, 3).goal, 128);
+      expect(LevelCatalog.level(Difficulty.easy, 4).goal, 256);
+      expect(LevelCatalog.level(Difficulty.easy, 5).goal, 512);
       expect(LevelCatalog.level(Difficulty.easy, 1).boardSize, 3);
-      expect(LevelCatalog.level(Difficulty.medium, 4).goal, 64);
       expect(LevelCatalog.level(Difficulty.medium, 4).boardSize, 4);
-      expect(LevelCatalog.level(Difficulty.hard, 12).goal, 256);
+      expect(LevelCatalog.level(Difficulty.hard, 12).goal, 65536);
       expect(LevelCatalog.level(Difficulty.hard, 12).boardSize, 5);
       expect(LevelCatalog.levelsFor(Difficulty.easy), hasLength(12));
+      for (final d in Difficulty.values) {
+        final levels = LevelCatalog.levelsFor(d);
+        for (var i = 1; i < levels.length; i++) {
+          expect(levels[i].goal, levels[i - 1].goal * 2);
+        }
+      }
+    });
+
+    test('doublings stay within what each board can hold', () {
+      const cap = {
+        Difficulty.easy: 6,
+        Difficulty.medium: 7,
+        Difficulty.hard: 6,
+      };
+      for (final d in Difficulty.values) {
+        var prev = 0;
+        for (final l in LevelCatalog.levelsFor(d)) {
+          // spawnBase is a power of two, at least 2.
+          expect(l.spawnBase >= 2, isTrue, reason: l.id);
+          expect(l.spawnBase & (l.spawnBase - 1), 0, reason: l.id);
+          expect(l.spawnBase << l.doublings, l.goal, reason: l.id);
+          // Level n's goal is 2^(n+4), so at most n+3 doublings from a 2.
+          expect(l.doublings, lessThanOrEqualTo(l.number + 3), reason: l.id);
+          expect(l.doublings, lessThanOrEqualTo(cap[d]!), reason: l.id);
+          // Never easier than the level before.
+          expect(l.doublings, greaterThanOrEqualTo(prev), reason: l.id);
+          prev = l.doublings;
+        }
+      }
+      for (var n = 1; n <= LevelCatalog.levelsPerDifficulty; n++) {
+        final e = LevelCatalog.level(Difficulty.easy, n);
+        final m = LevelCatalog.level(Difficulty.medium, n);
+        final h = LevelCatalog.level(Difficulty.hard, n);
+        // Easy is never deeper than the others...
+        expect(e.doublings <= m.doublings, isTrue, reason: 'level $n');
+        expect(e.doublings <= h.doublings, isTrue, reason: 'level $n');
+        // ...and no level is a marathon: typical length stays under 300.
+        for (final l in [e, m, h]) {
+          expect(LevelCatalog.parFor(l), lessThan(300), reason: l.id);
+        }
+      }
+    });
+
+    test('every level has a par for stars', () {
+      for (final d in Difficulty.values) {
+        for (final l in LevelCatalog.levelsFor(d)) {
+          expect(
+            LevelCatalog.medianMoves[d]!.containsKey(l.doublings),
+            isTrue,
+            reason: l.id,
+          );
+        }
+      }
+    });
+
+    test('classic level ids are unchanged, so saved stars carry over', () {
+      expect(LevelCatalog.level(Difficulty.easy, 3).id, 'easy-3');
+      expect(LevelCatalog.level(Difficulty.hard, 12).id, 'hard-12');
     });
   });
 
@@ -63,9 +124,11 @@ void main() {
     });
 
     test('stars', () {
-      expect(p.starsFor(assistsUsed: 0), 3);
-      expect(p.starsFor(assistsUsed: 2), 2);
-      expect(p.starsFor(assistsUsed: 5), 1);
+      // Efficiency, not assists: at or under par, within 1.5x, beyond.
+      expect(p.starsFor(moves: 30, par: 30), 3);
+      expect(p.starsFor(moves: 31, par: 30), 2);
+      expect(p.starsFor(moves: 45, par: 30), 2);
+      expect(p.starsFor(moves: 46, par: 30), 1);
     });
   });
 }

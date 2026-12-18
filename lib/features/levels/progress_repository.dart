@@ -11,6 +11,8 @@ class PlayerProgress {
     this.adUnlockedThemes = const {},
     this.lastPlayedDay,
     this.dayStreak = 0,
+    this.winStreak = 0,
+    this.streakLevelsWon = 0,
   });
 
   /// level id ('easy-3') -> best stars (1..3).
@@ -32,6 +34,19 @@ class PlayerProgress {
   /// Consecutive days played, for the daily streak bonus.
   final int dayStreak;
 
+  /// Classic levels won in a row (capped at [StreakLevels.winsNeeded]).
+  /// A loss resets it; reaching the cap unlocks the next streak level.
+  final int winStreak;
+
+  /// Streak levels cleared. Picks the next streak level's mode and seed.
+  final int streakLevelsWon;
+
+  bool get streakUnlocked => winStreak >= StreakLevels.winsNeeded;
+
+  LevelConfig get nextStreakLevel => StreakLevels.forIndex(streakLevelsWon);
+
+  GameMode get nextStreakMode => StreakLevels.modeFor(streakLevelsWon);
+
   int starsFor(LevelConfig l) => stars[l.id] ?? 0;
   bool isCompleted(LevelConfig l) => starsFor(l) > 0;
 
@@ -41,9 +56,11 @@ class PlayerProgress {
       isCompleted(LevelCatalog.level(l.difficulty, l.number - 1));
 
   /// The first unlocked, uncompleted level (or the last one).
-  LevelConfig currentLevel(Difficulty d) => LevelCatalog.levelsFor(
-    d,
-  ).firstWhere((l) => !isCompleted(l), orElse: () => LevelCatalog.level(d, 12));
+  LevelConfig currentLevel(Difficulty d) =>
+      LevelCatalog.levelsFor(d).firstWhere(
+        (l) => !isCompleted(l),
+        orElse: () => LevelCatalog.level(d, LevelCatalog.levelsPerDifficulty),
+      );
 
   int get totalStars => stars.values.fold(0, (a, b) => a + b);
 
@@ -61,6 +78,8 @@ class PlayerProgress {
     Set<String>? adUnlockedThemes,
     String? lastPlayedDay,
     int? dayStreak,
+    int? winStreak,
+    int? streakLevelsWon,
   }) => PlayerProgress(
     stars: stars ?? this.stars,
     bestScores: bestScores ?? this.bestScores,
@@ -69,6 +88,8 @@ class PlayerProgress {
     adUnlockedThemes: adUnlockedThemes ?? this.adUnlockedThemes,
     lastPlayedDay: lastPlayedDay ?? this.lastPlayedDay,
     dayStreak: dayStreak ?? this.dayStreak,
+    winStreak: winStreak ?? this.winStreak,
+    streakLevelsWon: streakLevelsWon ?? this.streakLevelsWon,
   );
 
   Map<String, dynamic> toJson() => {
@@ -79,6 +100,8 @@ class PlayerProgress {
     'adThemes': adUnlockedThemes.toList()..sort(),
     'day': lastPlayedDay,
     'streak': dayStreak,
+    'wins': winStreak,
+    'streakWon': streakLevelsWon,
   };
 
   static PlayerProgress fromJson(Map<String, dynamic>? j) => j == null
@@ -87,12 +110,16 @@ class PlayerProgress {
           stars: Map<String, int>.from(j['stars'] as Map? ?? {}),
           bestScores: Map<String, int>.from(j['best'] as Map? ?? {}),
           tokens: j['tokens'] as int? ?? 0,
-          lastDifficulty: Difficulty.fromName(j['last'] as String?),
+          lastDifficulty: j['last'] == null
+              ? Difficulty.medium
+              : Difficulty.fromName(j['last'] as String?),
           adUnlockedThemes: {
             ...((j['adThemes'] as List?) ?? const []).cast<String>(),
           },
           lastPlayedDay: j['day'] as String?,
           dayStreak: j['streak'] as int? ?? 0,
+          winStreak: j['wins'] as int? ?? 0,
+          streakLevelsWon: j['streakWon'] as int? ?? 0,
         );
 }
 

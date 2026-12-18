@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -56,6 +58,7 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
     theme: context.read<SettingsCubit>().theme,
     gridSize: _cubit.state.game.level.boardSize,
     goal: _cubit.state.game.level.goal,
+    valueScale: _cubit.state.game.level.spawnBase ~/ 2,
     commands: _cubit.commands,
     onMoveRequested: _cubit.move,
     onReady: _cubit.attach,
@@ -105,6 +108,15 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
     if (mounted) showAssistOutcome(context, r, what: 'hint');
   }
 
+  Future<void> _onQuickMerge() async {
+    final settings = context.read<SettingsCubit>();
+    if (!settings.state.seenQuickMergeTip) {
+      unawaited(settings.markQuickMergeTipSeen());
+    }
+    final r = await _cubit.quickMerge();
+    if (mounted) showAssistOutcome(context, r, what: 'quick merge');
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = GameThemeScope.of(context);
@@ -146,38 +158,101 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                             onPause: () => _cubit.setPaused(true),
                           ),
                           const SizedBox(height: 12),
-                          _GoalProgress(
-                            maxTile: g.board.maxValue,
-                            goal: g.level.goal,
-                          ),
-                          const Spacer(),
-                          Row(
-                            children: [
-                              StatChip(
-                                label: 'Score',
-                                value: formatNumber(g.score),
-                              ),
-                              const SizedBox(width: 8),
-                              _ComboChip(combo: g.combo),
-                              const Spacer(),
-                              _DifficultyPill(difficulty: g.level.difficulty),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          AspectRatio(
-                            aspectRatio: 1,
-                            child: GameWidget(game: _game),
-                          ),
+                          if (g.level.mode == GameMode.bigBlock)
+                            _BlocksLeft(
+                              left: g.board.tiles.length,
+                              total: g.level.openingTiles,
+                              goal: g.level.goal,
+                              scale: g.level.spawnBase ~/ 2,
+                            )
+                          else
+                            _GoalProgress(
+                              maxTile: g.board.maxValue,
+                              goal: g.level.goal,
+                              scale: g.level.spawnBase ~/ 2,
+                            ),
+                          if (g.level.hasClock) ...[
+                            const SizedBox(height: 10),
+                            _ClockBar(
+                              clock: _cubit.clock,
+                              limitMs: g.level.timeLimitSeconds * 1000,
+                            ),
+                          ],
                           const SizedBox(height: 8),
-                          Text(
-                            'Drag a tile onto a matching neighbour',
-                            style: TextStyle(
-                              color: t.textSecondary,
-                              fontWeight: FontWeight.w600,
+                          // Chips, board and hint move as one block, centred
+                          // in the free space. The board is the largest
+                          // square that fits, so short screens shrink the
+                          // board instead of overflowing the HUD.
+                          Expanded(
+                            child: LayoutBuilder(
+                              builder: (context, box) {
+                                const chipsH = 48.0;
+                                const hintH = 30.0;
+                                final side = math.max(
+                                  0.0,
+                                  math.min(
+                                    box.maxWidth,
+                                    box.maxHeight - chipsH - hintH,
+                                  ),
+                                );
+                                return Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    SizedBox(
+                                      height: chipsH,
+                                      child: Align(
+                                        alignment: Alignment.topCenter,
+                                        child: Row(
+                                          children: [
+                                            StatChip(
+                                              label: 'Score',
+                                              value: formatNumber(g.score),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            _ComboChip(combo: g.combo),
+                                            const Spacer(),
+                                            if (g.movesLeft != null)
+                                              _MovesLeftChip(left: g.movesLeft!)
+                                            else
+                                              _DifficultyPill(level: g.level),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    SizedBox.square(
+                                      dimension: side,
+                                      child: GameWidget(game: _game),
+                                    ),
+                                    SizedBox(
+                                      height: hintH,
+                                      child: Align(
+                                        alignment: Alignment.bottomCenter,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            switch (g.level.mode) {
+                                              GameMode.bigBlock => 'Merge everything into one block',
+                                              GameMode.timeAttack =>
+                                                'Reach ${formatTileValue(g.level.goal)} before time runs out',
+                                              GameMode.classic => 'Drag a tile onto a matching neighbour',
+                                            },
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              color: t.textSecondary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(height: 8),
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Expanded(
                                 child: ChunkyButton(
@@ -185,16 +260,42 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                                   icon: Icons.undo_rounded,
                                   color: t.danger,
                                   badge: s.undoQuote.badge,
+                                  vertical: true,
                                   onPressed: g.canUndo ? _onUndo : null,
                                 ),
                               ),
-                              const SizedBox(width: 14),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Tooltip(
+                                  message:
+                                      'Quick Merge: merges every matching '
+                                      'pair on the board at once. Counts as '
+                                      'one move; Undo reverses all of it. '
+                                      '${g.quickMergesLeft} left this level.',
+                                  triggerMode: TooltipTriggerMode.longPress,
+                                  child: ChunkyButton(
+                                    label: 'Quick Merge',
+                                    icon: Icons.bolt_rounded,
+                                    color: t.warning,
+                                    badge: 'x${g.quickMergesLeft}',
+                                    vertical: true,
+                                    glow: s.canQuickMerge,
+                                    onPressed:
+                                        g.status == GameStatus.playing &&
+                                            g.quickMergesLeft > 0
+                                        ? _onQuickMerge
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: ChunkyButton(
                                   label: 'Hint',
                                   icon: Icons.lightbulb_rounded,
                                   color: t.info,
                                   badge: s.hintQuote.badge,
+                                  vertical: true,
                                   onPressed: g.status == GameStatus.playing
                                       ? _onHint
                                       : null,
@@ -204,7 +305,9 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Moves ${g.moves} • Best ${formatNumber(s.best)}',
+                            g.level.mode.isStreak
+                                ? 'Moves ${g.moves}'
+                                : 'Moves ${g.moves} • Best ${formatNumber(s.best)}',
                             style: TextStyle(
                               color: t.textSecondary,
                               fontSize: 12,
@@ -212,6 +315,27 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: 8),
                         ],
+                      ),
+                    ),
+                  ),
+                  // Coach mark floats above the buttons so showing or
+                  // hiding it never resizes the board.
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: MediaQuery.paddingOf(context).bottom + 104,
+                    child: BlocSelector<SettingsCubit, AppSettings, bool>(
+                      selector: (st) => st.seenQuickMergeTip,
+                      builder: (context, seen) => _QuickMergeTip(
+                        visible:
+                            !seen &&
+                            s.canQuickMerge &&
+                            !s.paused &&
+                            s.result == null,
+                        uses: g.level.quickMerges,
+                        onDismiss: context
+                            .read<SettingsCubit>()
+                            .markQuickMergeTipSeen,
                       ),
                     ),
                   ),
@@ -255,7 +379,16 @@ class _TopBar extends StatelessWidget {
               border: Border.all(color: t.info.withValues(alpha: 0.4)),
             ),
             child: Text(
-              'LEVEL ${level.number} • GOAL ${level.goal}',
+              switch (level.mode) {
+                GameMode.classic =>
+                  'LEVEL ${level.number} • GOAL ${formatTileValue(level.goal)}',
+                GameMode.timeAttack =>
+                  'TIME ATTACK • ${formatTileValue(level.goal)}',
+                GameMode.bigBlock =>
+                  'ONE BIG BLOCK • ${formatTileValue(level.goal)}',
+              },
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontWeight: FontWeight.w900,
@@ -278,12 +411,13 @@ class _TopBar extends StatelessWidget {
 }
 
 class _DifficultyPill extends StatelessWidget {
-  const _DifficultyPill({required this.difficulty});
-  final Difficulty difficulty;
+  const _DifficultyPill({required this.level});
+  final LevelConfig level;
 
   @override
   Widget build(BuildContext context) {
     final t = GameThemeScope.of(context);
+    final difficulty = level.difficulty;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
@@ -291,7 +425,9 @@ class _DifficultyPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        difficulty.label.toUpperCase(),
+        level.mode.isStreak
+            ? '🔥 ${difficulty.label.toUpperCase()}'
+            : difficulty.label.toUpperCase(),
         style: const TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.w900,
@@ -310,38 +446,67 @@ void showAssistOutcome(
   if (!context.mounted) return;
   final text = switch (outcome) {
     AssistOutcome.done => null,
-    AssistOutcome.nothing =>
-      what == 'hint' ? 'No helpful move found.' : 'Nothing to undo.',
+    AssistOutcome.nothing => switch (what) {
+      'hint' => 'No helpful move found.',
+      'quick merge' => 'No matching neighbours to merge right now.',
+      'continue' => 'Nothing to continue.',
+      _ => 'Nothing to undo.',
+    },
     AssistOutcome.adSkipped => 'Watch the whole ad to get your $what.',
     AssistOutcome.adUnavailable =>
       'No ad available right now. Check your connection and try again.',
   };
   if (text == null) return;
+  showGameMessage(context, text);
+}
+
+/// A short message that floats above the Undo / Quick Merge / Hint row
+/// instead of covering it, and always times out.
+void showGameMessage(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text)));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(text),
+        behavior: SnackBarBehavior.floating,
+        persist: false,
+        duration: const Duration(milliseconds: 2500),
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+      ),
+    );
 }
 
 /// Progress to the goal on a log2 scale. Every merge doubles a tile, so
 /// "how many doublings are done" is the honest measure: 32 of 64 is 5/6 of
 /// the way there, not half.
 class _GoalProgress extends StatelessWidget {
-  const _GoalProgress({required this.maxTile, required this.goal});
+  const _GoalProgress({
+    required this.maxTile,
+    required this.goal,
+    this.scale = 1,
+  });
   final int maxTile;
   final int goal;
 
-  static double _log2(int v) => v <= 1 ? 0 : math.log(v) / math.ln2;
+  /// Spawn base / 2: progress is measured in doublings above the spawn.
+  final int scale;
+
+  static double _log2(num v) => v <= 1 ? 0 : math.log(v) / math.ln2;
 
   @override
   Widget build(BuildContext context) {
     final t = GameThemeScope.of(context);
-    final p = (_log2(maxTile) / _log2(goal)).clamp(0.0, 1.0);
+    final p = (_log2(maxTile / scale) / _log2(goal / scale)).clamp(0.0, 1.0);
     final close = maxTile * 2 >= goal;
     return Semantics(
       label: 'Biggest tile $maxTile of goal $goal',
       child: Row(
         children: [
-          MiniTile(value: maxTile < 2 ? 2 : maxTile, size: 30),
+          MiniTile(
+            value: maxTile < 2 * scale ? 2 * scale : maxTile,
+            size: 30,
+            scale: scale,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: ClipRRect(
@@ -360,11 +525,254 @@ class _GoalProgress extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          MiniTile(value: goal, size: 30),
+          MiniTile(value: goal, size: 30, scale: scale),
         ],
       ),
     );
   }
+}
+
+/// One Big Block: tiles left, counting down to the single goal block.
+class _BlocksLeft extends StatelessWidget {
+  const _BlocksLeft({
+    required this.left,
+    required this.total,
+    required this.goal,
+    required this.scale,
+  });
+  final int left;
+  final int total;
+  final int goal;
+  final int scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    final p = total <= 1 ? 1.0 : ((total - left) / (total - 1)).clamp(0.0, 1.0);
+    return Semantics(
+      label: '$left blocks left',
+      child: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '$left',
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                color: t.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: p),
+                duration: const Duration(milliseconds: 450),
+                curve: Curves.easeOutBack,
+                builder: (_, v, _) => LinearProgressIndicator(
+                  value: v.clamp(0.0, 1.0),
+                  minHeight: 12,
+                  backgroundColor: t.slotColor,
+                  color: left <= 2 ? t.warning : t.success,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          MiniTile(value: goal, size: 30, scale: scale),
+        ],
+      ),
+    );
+  }
+}
+
+/// Moves left on a move-limited level; turns red for the last three.
+class _MovesLeftChip extends StatelessWidget {
+  const _MovesLeftChip({required this.left});
+  final int left;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    final low = left <= 3;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: low ? t.danger : t.info,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        '$left MOVES LEFT',
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+}
+
+/// Time attack countdown. Rebuilds from [clock] only, not the whole HUD.
+///
+/// Colour runs green -> orange -> red as time drains. In the last ten
+/// seconds the bar "beats" once a second: a kick that decays as e^(-6t),
+/// the impulse response of a damped system, so it snaps and settles.
+class _ClockBar extends StatelessWidget {
+  const _ClockBar({required this.clock, required this.limitMs});
+  final ValueListenable<int> clock;
+  final int limitMs;
+
+  static String label(int ms) {
+    final s = (ms / 1000).ceil();
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    return ValueListenableBuilder<int>(
+      valueListenable: clock,
+      builder: (context, ms, _) {
+        final f = limitMs <= 0 ? 0.0 : (ms / limitMs).clamp(0.0, 1.0);
+        final color = f > 0.5
+            ? t.success
+            : f > 0.2
+            ? t.warning
+            : t.danger;
+        final urgent = ms <= 10000 && ms > 0;
+        final phase = (1000 - ms % 1000) / 1000; // 0 at each whole second
+        final beat = urgent ? 1 + 0.07 * math.exp(-6 * phase) : 1.0;
+        return Semantics(
+          label: 'Time left ${label(ms)}',
+          child: Transform.scale(
+            scale: beat,
+            child: Row(
+              children: [
+                Icon(Icons.timer_rounded, color: color, size: 26),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: f,
+                      minHeight: 12,
+                      backgroundColor: t.slotColor,
+                      color: color,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 52,
+                  child: Text(
+                    label(ms),
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 18,
+                      color: urgent ? t.danger : t.textPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One-time coach mark above the Quick Merge button.
+class _QuickMergeTip extends StatelessWidget {
+  const _QuickMergeTip({
+    required this.visible,
+    required this.uses,
+    required this.onDismiss,
+  });
+  final bool visible;
+  final int uses;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+      child: !visible
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: EdgeInsets.zero,
+              child: GestureDetector(
+                onTap: onDismiss,
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                      decoration: BoxDecoration(
+                        color: t.textPrimary,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.bolt_rounded, color: t.warning),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'New: Quick Merge merges every matching pair '
+                              'in one tap. Undo reverses it. $uses per level.',
+                              style: TextStyle(
+                                color: t.surface,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                          Icon(Icons.close_rounded, color: t.surface, size: 18),
+                        ],
+                      ),
+                    ),
+                    CustomPaint(
+                      size: const Size(18, 9),
+                      painter: _ArrowPainter(t.textPrimary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _ArrowPainter extends CustomPainter {
+  _ArrowPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, 0)
+        ..lineTo(size.width, 0)
+        ..lineTo(size.width / 2, size.height)
+        ..close(),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ArrowPainter old) => old.color != color;
 }
 
 /// Small flame chip while a merge streak is running.

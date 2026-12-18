@@ -86,9 +86,12 @@ class GameThemeConfig {
   /// Stars needed to unlock this theme for free (0 = always unlocked).
   final int unlockStars;
 
-  Color colorFor(int value) {
+  /// Colour for [value]. [scale] divides it first, so a level whose
+  /// spawns are 16s colours a 16 like a 2: colours follow the tier within
+  /// the level, and the 11-colour palette never wraps mid-level.
+  Color colorFor(int value, {int scale = 1}) {
     var i = 0;
-    var v = value;
+    var v = scale > 1 ? value ~/ scale : value;
     while (v > 2) {
       v >>= 1;
       i++;

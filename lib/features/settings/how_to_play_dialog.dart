@@ -29,14 +29,17 @@ class HowToPlayDialog extends StatelessWidget {
           const _Step(
             index: 2,
             title: 'Reach the Goal',
-            body: 'Each level has a goal tile. Make it to clear the level and earn stars.',
+            body:
+                'Each level has a goal tile, and every level doubles it. '
+                'Win 5 in a row to unlock a Streak Level!',
             demo: [32, 64],
           ),
           const _Step(
             index: 3,
             title: 'Stuck? Get Help',
             body:
-                'Use Undo or Hint: 3 free per level, then tokens, then a short ad. '
+                'Undo or Hint: 3 free per level, then tokens, then a short ad. '
+                'Quick Merge merges every matching pair at once. '
                 'Merge twice in a row for combo points!',
             icon: Icons.lightbulb_rounded,
           ),

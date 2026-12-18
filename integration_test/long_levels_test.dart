@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:merge_path/app/app.dart';
 import 'package:merge_path/app/app_services.dart';
 import 'package:merge_path/app/routes.dart';
+import 'package:merge_path/core/widgets/widgets.dart';
 import 'package:merge_path/features/game/application/game_cubit.dart';
 import 'package:merge_path/features/game/domain/domain.dart';
 
@@ -25,7 +26,7 @@ void main() {
     ) async {
       final services = await AppServices.production();
       await services.audio.preload();
-      await services.sessions.clear(level.difficulty);
+      await services.sessions.clear(level);
       await tester.pumpWidget(
         MergePathApp(services: services, initialRoute: Routes.home),
       );
@@ -36,7 +37,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       // Cold start compiles shaders; wait for the game screen to appear.
-      final title = find.text('LEVEL ${level.number} • GOAL ${level.goal}');
+      final title = find.text(
+        'LEVEL ${level.number} • GOAL ${formatTileValue(level.goal)}',
+      );
       for (var i = 0; i < 100 && title.evaluate().isEmpty; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -46,7 +49,7 @@ void main() {
       var moves = 0;
       while (cubit.state.game.status == GameStatus.playing && moves < 1500) {
         final g = cubit.state.game;
-        await cubit.move(solver.suggest(g.board, goal: g.level.goal)!);
+        await cubit.move(solver.suggestFor(g)!);
         moves++;
         // Real frames so springs, particles, sounds and buzzes all run.
         await tester.pump(const Duration(milliseconds: 16));

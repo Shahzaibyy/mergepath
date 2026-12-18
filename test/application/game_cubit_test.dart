@@ -5,6 +5,7 @@ import 'package:merge_path/core/services/audio_service.dart';
 import 'package:merge_path/features/game/application/game_cubit.dart';
 import 'package:merge_path/features/game/domain/domain.dart';
 import 'package:merge_path/features/levels/progress_cubit.dart';
+import 'package:merge_path/features/levels/progress_repository.dart';
 
 void main() {
   late AppServices services;
@@ -120,9 +121,13 @@ void main() {
       await c.move(solver.suggest(c.state.game.board, goal: level.goal)!);
     }
     expect(c.state.game.status, GameStatus.won);
-    expect(c.state.result!.stars, 3);
-    expect(progress.state.starsFor(level), 3);
-    expect(progress.state.tokens, 3);
+    final stars = const AssistPolicy().starsFor(
+      moves: c.state.game.moves,
+      par: LevelCatalog.parFor(level),
+    );
+    expect(c.state.result!.stars, stars);
+    expect(progress.state.starsFor(level), stars);
+    expect(progress.state.tokens, stars);
     expect(services.scores.top(Difficulty.easy), hasLength(1));
     // Next level unlocked, session cleared.
     expect(
@@ -130,6 +135,22 @@ void main() {
       isTrue,
     );
     expect(services.sessions.load(level), isNull);
+    await c.close();
+  });
+
+  test('Undo, Hint and Quick Merge cost no stars', () async {
+    final level = LevelCatalog.level(Difficulty.hard, 1);
+    final c = build(level);
+    expect(await c.hint(), AssistOutcome.done);
+    await c.move(const HintSolver().suggestFor(c.state.game)!);
+    expect(await c.undo(), AssistOutcome.done);
+    expect(await c.quickMerge(), AssistOutcome.done);
+    while (c.state.game.status == GameStatus.playing) {
+      await c.move(const HintSolver().suggestFor(c.state.game)!);
+    }
+    expect(c.state.game.status, GameStatus.won);
+    expect(c.state.game.moves, lessThanOrEqualTo(LevelCatalog.parFor(level)));
+    expect(c.state.result!.stars, 3);
     await c.close();
   });
 
@@ -143,6 +164,183 @@ void main() {
     expect(const GameEngine().validate(c.state.game.board, m), isNull);
     expect(c.state.game.hintsUsed, 1);
     await sub.cancel();
+    await c.close();
+  });
+
+  group('Quick Merge in the cubit', () {
+    test('animates as a ripple, scores, and one Undo reverses it', () async {
+      final c = build(LevelCatalog.level(Difficulty.medium, 1));
+      final cmds = <BoardCommand>[];
+      final sub = c.commands.listen(cmds.add);
+      final before = c.state.game.board.toValues();
+      expect(c.state.canQuickMerge, isTrue);
+      expect(await c.quickMerge(), AssistOutcome.done);
+      await Future<void>.delayed(Duration.zero);
+      final anim = cmds.whereType<AnimateEvents>().single;
+      expect(anim.quickMerge, isTrue);
+      expect(c.state.game.quickMergesUsed, 1);
+      expect(c.state.game.score, greaterThan(0));
+
+      expect(await c.undo(), AssistOutcome.done);
+      expect(c.state.game.board.toValues(), before);
+      expect(c.state.game.score, 0);
+      expect(c.state.game.quickMergesLeft, 1);
+      await sub.cancel();
+      await c.close();
+    });
+
+    test('stops when the uses run out', () async {
+      final c = build(LevelCatalog.level(Difficulty.easy, 1));
+      var used = 0;
+      while (await c.quickMerge() == AssistOutcome.done) {
+        used++;
+        if (c.state.game.status != GameStatus.playing) break;
+        // Make a pair available again if the board ran out of them.
+        while (c.state.quickMergePairs == 0 &&
+            c.state.game.status == GameStatus.playing) {
+          await c.move(const HintSolver().suggestFor(c.state.game)!);
+        }
+      }
+      expect(used, lessThanOrEqualTo(2));
+      await c.close();
+    });
+  });
+
+  group('Win streak', () {
+    Future<void> win(LevelConfig level) async {
+      final c = build(level);
+      while (c.state.game.status == GameStatus.playing) {
+        await c.move(const HintSolver().suggestFor(c.state.game)!);
+      }
+      expect(c.state.game.status, GameStatus.won, reason: level.id);
+      await c.close();
+    }
+
+    test('five wins in a row unlock the streak level', () async {
+      for (var i = 0; i < 5; i++) {
+        expect(progress.state.streakUnlocked, isFalse);
+        await win(LevelCatalog.level(Difficulty.easy, 1));
+        expect(progress.state.winStreak, i + 1);
+      }
+      expect(progress.state.streakUnlocked, isTrue);
+      expect(progress.state.nextStreakMode, GameMode.timeAttack);
+      // More wins don't overflow the counter.
+      await win(LevelCatalog.level(Difficulty.easy, 1));
+      expect(progress.state.winStreak, StreakLevels.winsNeeded);
+    });
+
+    test('a loss breaks the streak; Undo & Continue gives it back', () async {
+      await services.progress.save(const PlayerProgress(winStreak: 3));
+      progress = ProgressCubit(services.progress);
+      final level = LevelCatalog.level(Difficulty.easy, 12);
+      // A full board with no pairs left on the last move.
+      final c = build(level);
+      var guard = 0;
+      while (c.state.game.status == GameStatus.playing && guard++ < 5000) {
+        // Play badly: prefer slides so the board fills up.
+        final g = c.state.game;
+        final moves = const GameEngine().legalMoves(g.board);
+        final slide = moves.where((m) => g.board.tileAt(m.to) == null);
+        await c.move(slide.isNotEmpty ? slide.first : moves.first);
+      }
+      if (c.state.game.status != GameStatus.lost) {
+        await c.close();
+        return markTestSkipped('seed happened to win');
+      }
+      expect(progress.state.winStreak, 0);
+      expect(c.state.result!.streakLost, 3);
+      expect(await c.undo(), AssistOutcome.done);
+      expect(progress.state.winStreak, 3);
+      await c.close();
+    });
+
+    test('the unlocked streak level survives a loss', () async {
+      await services.progress.save(const PlayerProgress(winStreak: 5));
+      progress = ProgressCubit(services.progress);
+      expect(
+        await progress.breakStreak(LevelCatalog.level(Difficulty.easy, 1)),
+        5,
+      );
+      expect(progress.state.streakUnlocked, isTrue);
+    });
+
+    test(
+      'clearing a streak level pays out and moves to the next one',
+      () async {
+        await services.progress.save(const PlayerProgress(winStreak: 5));
+        progress = ProgressCubit(services.progress);
+        final earned = await progress.recordWin(
+          StreakLevels.timeAttack(1),
+          stars: 3,
+          score: 100,
+        );
+        expect(earned, StreakLevels.rewardTokens);
+        expect(progress.state.winStreak, 0);
+        expect(progress.state.streakLevelsWon, 1);
+        expect(progress.state.nextStreakMode, GameMode.bigBlock);
+        // Classic stars are untouched by streak levels.
+        expect(progress.state.totalStars, 0);
+      },
+    );
+
+    test('old saved progress loads with no streak', () {
+      final p = PlayerProgress.fromJson({
+        'stars': {'easy-1': 3},
+        'tokens': 2,
+        'last': 'hard',
+      });
+      expect(p.winStreak, 0);
+      expect(p.streakLevelsWon, 0);
+      expect(p.starsFor(LevelCatalog.level(Difficulty.easy, 1)), 3);
+      expect(p.lastDifficulty, Difficulty.hard);
+    });
+  });
+
+  group('Time attack clock', () {
+    test('runs only while playing, and running out loses', () async {
+      final c = build(StreakLevels.timeAttack(1));
+      final start = c.clock.value;
+      c.advanceClock(2000);
+      expect(c.clock.value, start - 2000);
+      c.setPaused(true);
+      c.advanceClock(5000);
+      expect(c.clock.value, start - 2000, reason: 'paused');
+      c.setPaused(false);
+      c.advanceClock(1 << 30);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.state.game.status, GameStatus.lost);
+      expect(c.state.game.lossReason, LossReason.timeUp);
+      expect(c.state.canContinue, isTrue);
+      // Undo can't help on the clock; a continue can.
+      expect(await c.undo(), AssistOutcome.nothing);
+      expect(await c.continueAfterLoss(), AssistOutcome.done);
+      expect(c.state.game.status, GameStatus.playing);
+      expect(c.clock.value, GameCubit.continueSeconds * 1000);
+      expect(c.state.canContinue, isFalse);
+      await c.close();
+    });
+
+    test('time left survives an app restart', () async {
+      final level = StreakLevels.timeAttack(1);
+      final c = build(level);
+      c.advanceClock(7000);
+      await c.persistNow();
+      await c.close();
+      final again = build(level);
+      expect(again.clock.value, level.timeLimitSeconds * 1000 - 7000);
+      await again.close();
+    });
+  });
+
+  test('a lost attempt reopens on its game-over card', () async {
+    final level = LevelCatalog.level(Difficulty.easy, 1);
+    final lost = const GameEngine()
+        .newGame(level)
+        .copyWith(status: GameStatus.lost);
+    await services.sessions.save(lost);
+    final c = build(level);
+    expect(c.state.game.status, GameStatus.lost);
+    expect(c.state.result, isNotNull);
     await c.close();
   });
 }

@@ -19,16 +19,32 @@ class ProgressCubit extends Cubit<PlayerProgress> {
       _save(state.copyWith(lastDifficulty: d));
 
   /// Records a win. Returns the number of tokens earned.
+  ///
+  /// Classic wins grow the win streak (capped at the unlock count). A
+  /// streak level win pays [StreakLevels.rewardTokens], resets the streak
+  /// and moves on to the next streak level.
   Future<int> recordWin(
     LevelConfig level, {
     required int stars,
     required int score,
   }) async {
+    final best = {...state.bestScores};
+    if (score > (best[level.id] ?? 0)) best[level.id] = score;
+    if (level.mode.isStreak) {
+      const earned = StreakLevels.rewardTokens;
+      await _save(
+        state.copyWith(
+          bestScores: best,
+          tokens: state.tokens + earned,
+          winStreak: 0,
+          streakLevelsWon: state.streakLevelsWon + 1,
+        ),
+      );
+      return earned;
+    }
     final prevStars = state.starsFor(level);
     final stars0 = {...state.stars};
-    final best = {...state.bestScores};
     if (stars > prevStars) stars0[level.id] = stars;
-    if (score > (best[level.id] ?? 0)) best[level.id] = score;
     // Only newly earned stars give tokens, so replays can't farm them.
     final earned = policy.tokensForStars((stars - prevStars).clamp(0, 3));
     await _save(
@@ -36,9 +52,30 @@ class ProgressCubit extends Cubit<PlayerProgress> {
         stars: stars0,
         bestScores: best,
         tokens: state.tokens + earned,
+        winStreak: (state.winStreak + 1).clamp(0, StreakLevels.winsNeeded),
       ),
     );
     return earned;
+  }
+
+  /// A classic level was lost: the win streak breaks, unless the streak
+  /// level is already unlocked (it stays until played and won). Returns
+  /// the streak before the loss so an Undo / Continue can give it back.
+  Future<int> breakStreak(LevelConfig level) async {
+    final before = state.winStreak;
+    if (level.mode.isStreak || state.streakUnlocked || before == 0) {
+      return before;
+    }
+    await _save(state.copyWith(winStreak: 0));
+    return before;
+  }
+
+  /// Gives back a streak broken by a loss the player then undid.
+  Future<void> restoreStreak(int value) async {
+    if (value <= state.winStreak) return;
+    await _save(
+      state.copyWith(winStreak: value.clamp(0, StreakLevels.winsNeeded)),
+    );
   }
 
   Future<void> unlockThemeWithAd(String themeId) => _save(

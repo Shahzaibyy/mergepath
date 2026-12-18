@@ -29,9 +29,12 @@ class _BannerSlotState extends State<BannerSlot> {
   }
 
   Future<void> _load() async {
-    final ads = context.read<AppServices>().ads;
-    if (!ads.bannersAllowed) return;
     _requested = true;
+    final ads = context.read<AppServices>().ads;
+    // The splash only waits a few seconds for consent + SDK start; if that
+    // was slower, wait here instead of leaving the slot empty all session.
+    if (!ads.bannersAllowed) await ads.initialize();
+    if (!mounted || !ads.bannersAllowed) return;
     final width = MediaQuery.sizeOf(context).width.truncate();
     final size = await AdSize.getLargeAnchoredAdaptiveBannerAdSize(width);
     if (!mounted || size == null) return;

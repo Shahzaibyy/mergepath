@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +12,7 @@ import '../levels/progress_cubit.dart';
 import '../levels/progress_repository.dart';
 import '../settings/application/settings_cubit.dart';
 import '../settings/how_to_play_dialog.dart';
+import 'difficulty_dropdown.dart';
 
 /// 02 - Home: best score chip, leaderboard / theme / settings buttons,
 /// logo with tiles, difficulty pills and a big PLAY button.
@@ -62,19 +65,33 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     Row(
                       children: [
-                        StatChip(
-                          label: 'Best',
-                          value: formatNumber(progress.bestScoreOverall),
-                          icon: Icons.star_rounded,
-                        ),
-                        if (progress.dayStreak > 1) ...[
-                          const SizedBox(width: 8),
-                          StatChip(
-                            label: 'Streak',
-                            value: '🔥${progress.dayStreak}',
+                        // Chips shrink to fit on narrow phones; the
+                        // buttons keep their full tap size.
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Row(
+                              children: [
+                                StatChip(
+                                  label: 'Best',
+                                  value: formatNumber(
+                                    progress.bestScoreOverall,
+                                  ),
+                                  icon: Icons.star_rounded,
+                                ),
+                                const SizedBox(width: 8),
+                                StatChip(
+                                  label: 'Wins',
+                                  value:
+                                      '🔥${progress.winStreak}/'
+                                      '${StreakLevels.winsNeeded}',
+                                ),
+                              ],
+                            ),
                           ),
-                        ],
-                        const Spacer(),
+                        ),
+                        const SizedBox(width: 8),
                         RoundIconButton(
                           icon: Icons.emoji_events_rounded,
                           color: t.warning,
@@ -106,34 +123,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     const Spacer(flex: 2),
                     const GameLogo(),
                     const SizedBox(height: 20),
-                    const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        MiniTile(value: 4, size: 60, angle: -0.08),
-                        SizedBox(width: 10),
-                        MiniTile(value: 8, size: 64),
-                        SizedBox(width: 10),
-                        MiniTile(value: 16, size: 60, angle: 0.08),
-                      ],
-                    ),
+                    const _FloatingTiles(),
                     const Spacer(flex: 2),
-                    PillTabs<Difficulty>(
-                      values: Difficulty.values,
+                    DifficultyDropdown(
                       selected: d,
-                      labelOf: (d) => d.label,
-                      colorOf: (d) => t.accentFor(d.index),
+                      progress: progress,
                       onChanged: context.read<ProgressCubit>().selectDifficulty,
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${d.boardSize}x${d.boardSize} board • '
-                      '${progress.starsIn(d)}/${LevelCatalog.levelsPerDifficulty * 3} stars',
-                      style: TextStyle(
-                        color: t.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
                     ChunkyButton(
                       label: 'Play',
                       icon: Icons.play_arrow_rounded,
@@ -145,9 +142,23 @@ class _HomeScreenState extends State<HomeScreen> {
                         arguments: d,
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      progress.streakUnlocked
+                          ? '🔥 Streak level unlocked! Open the map to play it.'
+                          : 'Next: Level ${progress.currentLevel(d).number} • '
+                                'Goal ${formatTileValue(progress.currentLevel(d).goal)}',
+                      style: TextStyle(
+                        color: progress.streakUnlocked
+                            ? t.warning
+                            : t.textSecondary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                     const Spacer(),
                     Text(
-                      '🪙 ${tokensLabel(progress.tokens)}',
+                      '🪙 ${tokensLabel(progress.tokens)}'
+                      '${progress.dayStreak > 1 ? '  •  Daily 🔥${progress.dayStreak}' : ''}',
                       style: TextStyle(
                         color: t.textSecondary,
                         fontSize: 12,
@@ -163,6 +174,66 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The three logo tiles bob on offset sine waves, `y = A·sin(ωt + φ)` with
+/// a different phase each, so they never move in lockstep. Off when the
+/// system asks for reduced motion.
+class _FloatingTiles extends StatefulWidget {
+  const _FloatingTiles();
+
+  @override
+  State<_FloatingTiles> createState() => _FloatingTilesState();
+}
+
+class _FloatingTilesState extends State<_FloatingTiles>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        double bob(double phase) =>
+            5 * math.sin(_c.value * 2 * math.pi + phase);
+        Widget tile(int v, double size, double angle, double phase) =>
+            Transform.translate(
+              offset: Offset(0, bob(phase)),
+              child: MiniTile(value: v, size: size, angle: angle),
+            );
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            tile(4, 60, -0.08, 0),
+            const SizedBox(width: 10),
+            tile(8, 64, 0, 2.1),
+            const SizedBox(width: 10),
+            tile(16, 60, 0.08, 4.2),
+          ],
+        );
+      },
     );
   }
 }
