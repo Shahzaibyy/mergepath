@@ -21,10 +21,7 @@ abstract final class AdUnits {
   /// Kingtile on AdMob (publisher pub-4247365943227107).
   static const realBanner = 'ca-app-pub-4247365943227107/9034382217';
   static const realInterstitial = 'ca-app-pub-4247365943227107/5247501243';
-
-  /// Rewarded unit: not created yet. Until it is, release builds fall back
-  /// to the test unit and [usingTestIds] stays true.
-  static const realRewarded = '';
+  static const realRewarded = 'ca-app-pub-4247365943227107/2576785079';
 
   static bool get _ios => !kIsWeb && Platform.isIOS;
 

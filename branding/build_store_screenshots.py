@@ -13,7 +13,7 @@ ICON_SVG = os.path.join(ROOT, 'branding/kingtile_icon.svg')
 SHOTS = [
     ('01_hero_b', 'MERGE TILES', 'CROWN THE KING', 'Drag a tile onto its twin. Double up!'),
     ('02_combo_b', 'CHAIN COMBOS', 'FOR BIG SCORES', 'Merge again and again for bonus points'),
-    ('03_levels', '36 LEVELS', '3 BOARD SIZES', 'Easy 3x3 · Medium 4x4 · Hard 5x5'),
+    ('03_levels', '36 LEVELS', 'WIN STREAKS', 'Win 5 in a row to unlock Streak Levels'),
     ('06_dark', 'PLAY OFFLINE', 'ANYWHERE', 'No Wi-Fi, no account, no login'),
     ('07_win', 'REACH THE GOAL', 'EARN 3 STARS', 'Plan every move to master each level'),
     ('05_themes', '5 STUNNING', 'THEMES', 'From candy gummy to neon glow'),

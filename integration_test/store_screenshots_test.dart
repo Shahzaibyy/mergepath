@@ -33,7 +33,9 @@ void main() {
       haptics: NoopHapticsService(),
       ads: FakeAdService(),
     );
-    await s.settings.save(AppSettings(themeId: theme, seenTutorial: true));
+    await s.settings.save(
+      AppSettings(themeId: theme, seenTutorial: true, seenQuickMergeTip: true),
+    );
     final now = DateTime.now();
     String id(Difficulty d, int n) => '${d.name}-$n';
     await s.progress.save(
@@ -59,6 +61,7 @@ void main() {
             '${now.year}-${now.month.toString().padLeft(2, '0')}-'
             '${now.day.toString().padLeft(2, '0')}',
         dayStreak: 5,
+        winStreak: 4,
       ),
     );
     return s;
@@ -134,7 +137,7 @@ void main() {
 
   testWidgets('01 hero merge', (t) async {
     final s = await seeded();
-    final level = LevelCatalog.level(Difficulty.hard, 9);
+    final level = LevelCatalog.level(Difficulty.hard, 5);
     await session(
       s,
       level,
@@ -158,7 +161,7 @@ void main() {
 
   testWidgets('02 combo', (t) async {
     final s = await seeded();
-    final level = LevelCatalog.level(Difficulty.medium, 10);
+    final level = LevelCatalog.level(Difficulty.medium, 5);
     await session(
       s,
       level,
@@ -189,7 +192,7 @@ void main() {
 
   testWidgets('04 hint', (t) async {
     final s = await seeded();
-    final level = LevelCatalog.level(Difficulty.medium, 7);
+    final level = LevelCatalog.level(Difficulty.medium, 4);
     await session(
       s,
       level,
@@ -217,7 +220,7 @@ void main() {
 
   testWidgets('06 dark theme', (t) async {
     final s = await seeded(theme: 'dark_casual');
-    final level = LevelCatalog.level(Difficulty.hard, 8);
+    final level = LevelCatalog.level(Difficulty.hard, 5);
     await session(
       s,
       level,
@@ -239,7 +242,7 @@ void main() {
 
   testWidgets('07 level complete', (t) async {
     final s = await seeded();
-    final level = LevelCatalog.level(Difficulty.medium, 9);
+    final level = LevelCatalog.level(Difficulty.medium, 3);
     await session(
       s,
       level,
