@@ -23,6 +23,11 @@ abstract final class AdUnits {
   static const realInterstitial = 'ca-app-pub-4247365943227107/5247501243';
   static const realRewarded = 'ca-app-pub-4247365943227107/2576785079';
 
+  /// Real units only when built with `--dart-define=ADS_LIVE=true`.
+  /// Without it every build, release included, shows Google test ads, so
+  /// closed-testing builds can't generate invalid traffic.
+  static const _live = bool.fromEnvironment('ADS_LIVE');
+
   static bool get _ios => !kIsWeb && Platform.isIOS;
 
   static String _pick(
@@ -32,7 +37,7 @@ abstract final class AdUnits {
     String testIos,
   ) {
     if (define.isNotEmpty) return define;
-    if (kReleaseMode && real.isNotEmpty && !_ios) return real;
+    if (_live && kReleaseMode && real.isNotEmpty && !_ios) return real;
     return _ios ? testIos : testAndroid;
   }
 

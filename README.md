@@ -190,10 +190,10 @@ back to the debug key, which Play rejects. Use Play App Signing so a lost upload
 
 ## 7. Before you ship
 
-- **AdMob ids.** The build uses Google's public *test* ids. Create the app and three ad units
-  (rewarded, interstitial, banner) in AdMob, put the app id in `android/gradle.properties` as
-  `admobAppId=ca-app-pub-...~...` (and `GADApplicationIdentifier` in `ios/Runner/Info.plist`), then
-  build with `--dart-define=ADMOB_REWARDED=... --dart-define=ADMOB_INTERSTITIAL=... --dart-define=ADMOB_BANNER=...`.
+- **AdMob ids.** The real app id is in `android/gradle.properties` (`admobAppId`) and the real
+  ad unit ids are in `lib/core/ads/ad_service.dart`. Every build shows Google *test* ads unless it
+  is built with `--dart-define=ADS_LIVE=true`. Build testing-track releases without the flag and
+  only the production release with it.
   Never click your own live ads.
 - Play Console: Data safety must declare advertising ID / device identifiers (AdMob), and the
   "Contains ads" flag must be on.

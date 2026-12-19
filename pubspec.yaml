@@ -1,7 +1,7 @@
 name: merge_path
 description: "Merge Path: a drag-to-merge puzzle built with Flutter and Flame."
 publish_to: 'none'
-version: 1.2.0+3
+version: 1.2.0+4
 
 environment:
   sdk: ^3.14.3
