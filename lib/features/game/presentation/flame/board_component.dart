@@ -37,6 +37,9 @@ class BoardComponent extends PositionComponent
   final double gap;
 
   final Map<int, TileComponent> _tilesById = {};
+
+  /// Rocks and ice on screen (cells not listed are open).
+  final Map<Position, int> _walls = {};
   final Map<Position, TileComponent> _tilesByCell = {};
 
   /// Every tile this board created and has not removed yet, including ones
@@ -106,11 +109,22 @@ class BoardComponent extends PositionComponent
   }
 
   CueKind cueFor(Position from, Position to) {
+    if ((_walls[to] ?? Wall.open) != Wall.open) return CueKind.blocked;
+    if (game.gravity && from.row != to.row) return CueKind.blocked;
     final a = _tilesByCell[from];
     final b = _tilesByCell[to];
     if (a == null) return CueKind.blocked;
     if (b == null) return CueKind.slide;
-    return a.value == b.value ? CueKind.merge : CueKind.blocked;
+    if (a.value == b.value) return CueKind.merge;
+    // Gravity: it hops onto that stack if there is room above.
+    if (game.gravity) {
+      for (var r = to.row - 1; r >= 0; r--) {
+        final p = Position(r, to.col);
+        if ((_walls[p] ?? Wall.open) != Wall.open) break;
+        if (_tilesByCell[p] == null) return CueKind.slide;
+      }
+    }
+    return CueKind.blocked;
   }
 
   void showCue(Position from, Direction? dir) {
@@ -146,9 +160,107 @@ class BoardComponent extends PositionComponent
         );
       }
     }
+    for (final e in _walls.entries) {
+      _renderWall(canvas, _cellRect(e.key), e.value);
+    }
     _renderNearGoal(canvas);
     _renderCue(canvas);
     _renderHint(canvas);
+  }
+
+  /// Rocks: a domed grey stone with a few darker pits. Ice: a translucent
+  /// block with frost streaks; a cracked block once it has one hit left on
+  /// a two-hit board, so progress is visible.
+  void _renderWall(Canvas canvas, Rect rect, int wall) {
+    final w = rect.width;
+    final rr = RRect.fromRectAndRadius(
+      rect.deflate(w * 0.04),
+      Radius.circular(w * 0.22),
+    );
+    if (wall == Wall.rock) {
+      canvas.drawRRect(
+        rr.shift(Offset(0, w * 0.05)),
+        Paint()..color = const Color(0xFF4A4F57),
+      );
+      canvas.drawRRect(
+        rr,
+        Paint()
+          ..shader = Gradient.radial(
+            rect.topLeft + Offset(w * 0.35, w * 0.3),
+            w * 0.9,
+            [const Color(0xFFB9BEC6), const Color(0xFF7C838E)],
+          ),
+      );
+      final pit = Paint()..color = const Color(0x55333840);
+      canvas.drawCircle(
+        rect.topLeft + Offset(w * 0.68, w * 0.36),
+        w * 0.07,
+        pit,
+      );
+      canvas.drawCircle(
+        rect.topLeft + Offset(w * 0.34, w * 0.66),
+        w * 0.05,
+        pit,
+      );
+      canvas.drawCircle(
+        rect.topLeft + Offset(w * 0.62, w * 0.7),
+        w * 0.04,
+        pit,
+      );
+      canvas.drawRRect(
+        rr,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w * 0.03
+          ..color = const Color(0x66FFFFFF),
+      );
+      return;
+    }
+    final strong = wall >= 2;
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..shader = Gradient.linear(rect.topLeft, rect.bottomRight, [
+          Color(strong ? 0xEEDFF6FF : 0xCCE6F7FF),
+          Color(strong ? 0xEE8FD0F5 : 0xCCA9DDF7),
+        ]),
+    );
+    final frost = Paint()
+      ..color = const Color(0xAAFFFFFF)
+      ..strokeWidth = w * 0.05
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      rect.topLeft + Offset(w * 0.22, w * 0.3),
+      rect.topLeft + Offset(w * 0.42, w * 0.18),
+      frost,
+    );
+    canvas.drawLine(
+      rect.topLeft + Offset(w * 0.2, w * 0.48),
+      rect.topLeft + Offset(w * 0.5, w * 0.3),
+      frost..strokeWidth = w * 0.035,
+    );
+    if (!strong) {
+      // Cracks: it will break on the next merge beside it.
+      final crack = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.025
+        ..color = const Color(0xCC4A90B8);
+      canvas.drawPath(
+        Path()
+          ..moveTo(rect.left + w * 0.55, rect.top + w * 0.15)
+          ..lineTo(rect.left + w * 0.48, rect.top + w * 0.45)
+          ..lineTo(rect.left + w * 0.66, rect.top + w * 0.6)
+          ..lineTo(rect.left + w * 0.58, rect.top + w * 0.86),
+        crack,
+      );
+    }
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * (strong ? 0.06 : 0.04)
+        ..color = const Color(0xFFFFFFFF),
+    );
   }
 
   /// A soft breathing halo under tiles that are one merge from the goal.
@@ -281,6 +393,11 @@ class BoardComponent extends PositionComponent
 
   void sync(Board board) {
     clearHint();
+    _animSerial++;
+    // Effects still queued from earlier moves belong to the old board.
+    for (final timer in children.whereType<TimerComponent>().toList()) {
+      timer.removeFromParent();
+    }
     _activeDrag = null;
     _cueFrom = null;
     // Remove every tile child, including ones still flying into a merge, so
@@ -291,6 +408,11 @@ class BoardComponent extends PositionComponent
     _owned.clear();
     _tilesById.clear();
     _tilesByCell.clear();
+    _walls.clear();
+    for (final p in board.positions) {
+      final w = board.wallAt(p);
+      if (w != Wall.open) _walls[p] = w;
+    }
     for (final (p, tile) in board.tiles) {
       _addTile(tile.id, tile.value, p);
     }
@@ -314,25 +436,53 @@ class BoardComponent extends PositionComponent
   /// Seconds between pairs in a Quick Merge ripple.
   static const rippleStep = 0.055;
 
+  /// Seconds between gravity waves (fall, chain merge, fall...).
+  static const cascadeStep = 0.2;
+
   void animate(
     List<BoardEvent> events, {
     int combo = 0,
     bool quickMerge = false,
     bool blast = false,
     int timeBonusMs = 0,
+    Board? after,
   }) {
     clearHint();
     _idle = 0;
+    final serial = ++_animSerial;
     var merges = 0;
     var shattered = 0;
+    // Gravity cascades: each wave waits for the one before to land.
+    var wave = 0.0;
     for (final e in events) {
       switch (e) {
+        case CascadeStep():
+          wave += cascadeStep;
+        case IceCracked(:final at, :final hitsLeft):
+          _after(wave + 0.16, () {
+            if (hitsLeft <= 0) {
+              _walls.remove(at);
+            } else {
+              _walls[at] = hitsLeft;
+            }
+            _burst(at, const Color(0xFFBDE8FF), hitsLeft <= 0 ? 6 : 3);
+            if (hitsLeft <= 0) {
+              add(
+                ShockwaveComponent(
+                  position: cellCenter(at),
+                  color: const Color(0xFFE6F7FF),
+                  maxRadius: cellSize * 0.9,
+                  life: 0.35,
+                ),
+              );
+            }
+          });
         case TileMoved(:final tileId, :final from, :final to):
           final t = _tilesById[tileId];
           if (t == null) continue;
           if (_tilesByCell[from] == t) _tilesByCell.remove(from);
           _tilesByCell[to] = t;
-          t.slideTo(to);
+          t.slideTo(to, delay: wave);
         case TilesMerged(
           :final consumedId,
           :final survivorId,
@@ -354,7 +504,7 @@ class BoardComponent extends PositionComponent
           if (consumed.isDragging) releaseDrag(consumed);
           // Events arrive sorted outwards from the biggest tile, so a fixed
           // step reads as a wave travelling across the board.
-          final delay = quickMerge ? merges * rippleStep : 0.0;
+          final delay = wave + (quickMerge ? merges * rippleStep : 0.0);
           merges++;
           consumed.slideTo(
             at,
@@ -363,24 +513,38 @@ class BoardComponent extends PositionComponent
               _discard(consumed);
               if (!survivor.isMounted) return;
               survivor.pop(newValue);
-              _celebrate(at, newValue, points, quickMerge ? 1 : combo);
+              _celebrate(
+                at,
+                newValue,
+                points,
+                quickMerge
+                    ? 1
+                    : (wave > 0 ? (wave / cascadeStep).ceil() + 1 : combo),
+              );
             },
           );
         case TileSpawned(:final tileId, :final at, :final value):
-          _addTile(tileId, value, at).spawnIn(delay: 0.12);
+          _addTile(tileId, value, at).spawnIn(delay: 0.12 + wave);
         case TileRemoved(:final tileId, :final at):
           final t = _tilesById.remove(tileId);
           if (_tilesByCell[at] == t) _tilesByCell.remove(at);
           if (t == null) continue;
           t.dying = true;
           // Shatters go off after the merge wave has landed.
-          final delay = merges * rippleStep + 0.12 + shattered * 0.05;
+          final delay = wave + merges * rippleStep + 0.12 + shattered * 0.05;
           shattered++;
           _after(delay, () {
             _discard(t);
             _shatter(at, game.colorFor(t.value));
           });
       }
+    }
+    if (after != null) {
+      // Safety net: once everything has landed, make sure the screen shows
+      // exactly [after]. Skipped if a newer move has started since.
+      _after(wave + merges * rippleStep + 0.7, () {
+        if (serial == _animSerial && !_matches(after)) sync(after);
+      });
     }
     if (blast) {
       add(
@@ -444,6 +608,21 @@ class BoardComponent extends PositionComponent
     }
   }
 
+  int _animSerial = 0;
+
+  /// Whether the tiles at rest on screen are exactly [board]'s tiles.
+  bool _matches(Board board) {
+    if (_owned.length != board.tiles.length) return false;
+    for (final (p, tile) in board.tiles) {
+      final c = _tilesByCell[p];
+      if (c == null || c.tileId != tile.id || c.value != tile.value) {
+        return false;
+      }
+      if (c.cell != p || c.isMoving) return false;
+    }
+    return true;
+  }
+
   /// Runs [f] after [seconds] of game time (paused with the game).
   void _after(double seconds, void Function() f) {
     if (seconds <= 0) {
@@ -470,6 +649,7 @@ class BoardComponent extends PositionComponent
   /// throwing a "+1" coin, like fireworks after the finale.
   void celebrateWin(List<Position> burst) {
     clearHint();
+    _animSerial++; // the burst changes the board on purpose
     for (var i = 0; i < burst.length; i++) {
       final at = burst[i];
       _after(0.35 + i * 0.11, () {

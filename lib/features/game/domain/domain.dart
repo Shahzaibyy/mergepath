@@ -5,6 +5,7 @@ library;
 export 'assist_policy.dart';
 export 'board.dart';
 export 'difficulty.dart';
+export 'difficulty_model.dart';
 export 'game_engine.dart';
 export 'game_state.dart';
 export 'hint_solver.dart';

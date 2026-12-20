@@ -16,6 +16,8 @@ class BoardSnapshot {
     required this.nextTileId,
     this.combo = 0,
     this.blastCharge = 0,
+    this.bag = const [],
+    this.made = 0,
   });
 
   final Board board;
@@ -31,6 +33,15 @@ class BoardSnapshot {
   /// snapshot, so undoing a merge also takes back the charge it gave.
   final int blastCharge;
 
+  /// Upcoming spawn multipliers (1 = spawn base, 2 = double), front first.
+  /// A shuffled "bag" instead of a coin flip per spawn: every run of the
+  /// bag holds the same mix, so there are no long unlucky streaks, and the
+  /// front is shown as the NEXT tile.
+  final List<int> bag;
+
+  /// Goal tiles made so far ([GoalKind.makeTiles]).
+  final int made;
+
   Map<String, dynamic> toJson() => {
     'board': board.toJson(),
     'score': score,
@@ -39,6 +50,8 @@ class BoardSnapshot {
     'nextId': nextTileId,
     'combo': combo,
     'blast': blastCharge,
+    if (bag.isNotEmpty) 'bag': bag,
+    if (made != 0) 'made': made,
   };
 
   static BoardSnapshot fromJson(Map<String, dynamic> json) => BoardSnapshot(
@@ -49,6 +62,8 @@ class BoardSnapshot {
     nextTileId: json['nextId'] as int,
     combo: json['combo'] as int? ?? 0,
     blastCharge: json['blast'] as int? ?? 0,
+    bag: ((json['bag'] as List?) ?? const []).cast<int>(),
+    made: json['made'] as int? ?? 0,
   );
 }
 
@@ -65,6 +80,7 @@ class GameState {
     this.timeLeftMs,
     this.bonusMoves = 0,
     this.continues = 0,
+    this.assist = false,
   });
 
   final LevelConfig level;
@@ -89,6 +105,15 @@ class GameState {
 
   /// Continues taken after a loss this attempt.
   final int continues;
+
+  /// Hidden help after repeated losses on this level: spawns favour cells
+  /// next to an equal tile and the bag holds no doubles.
+  final bool assist;
+
+  /// Value of the next tile to spawn, or null when nothing spawns.
+  int? get nextSpawn => !level.spawns || current.bag.isEmpty
+      ? null
+      : level.spawnBase * current.bag.first;
 
   Board get board => current.board;
   int get score => current.score;
@@ -122,6 +147,7 @@ class GameState {
     int? timeLeftMs,
     int? bonusMoves,
     int? continues,
+    bool? assist,
   }) => GameState(
     level: level,
     current: current ?? this.current,
@@ -133,6 +159,7 @@ class GameState {
     timeLeftMs: timeLeftMs ?? this.timeLeftMs,
     bonusMoves: bonusMoves ?? this.bonusMoves,
     continues: continues ?? this.continues,
+    assist: assist ?? this.assist,
   );
 
   Map<String, dynamic> toJson() => {
@@ -146,6 +173,7 @@ class GameState {
     'time': ?timeLeftMs,
     'bonus': bonusMoves,
     'cont': continues,
+    if (assist) 'assist': true,
   };
 
   static GameState fromJson(Map<String, dynamic> json) => GameState(
@@ -162,5 +190,6 @@ class GameState {
     timeLeftMs: json['time'] as int?,
     bonusMoves: json['bonus'] as int? ?? 0,
     continues: json['cont'] as int? ?? 0,
+    assist: json['assist'] as bool? ?? false,
   );
 }

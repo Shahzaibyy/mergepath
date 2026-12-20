@@ -436,7 +436,9 @@ class TileComponent extends PositionComponent
   /// Bulge-and-wobble when this tile absorbs a merge. Bigger values pop
   /// harder (the impulse grows with log2 of the value).
   void pop(int newValue) {
-    value = newValue;
+    // Merges only ever grow a tile. With fast play a slow cascade merge can
+    // land after a later, bigger one, so never step the value back.
+    value = math.max(value, newValue);
     final tier = game.tierOf(newValue); // spawn base -> 1, 2^10 x -> 10
     _scaleSpring = SpringParams.pop;
     _scaleVel += 4.5 + tier * 0.45;

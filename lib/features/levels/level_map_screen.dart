@@ -539,17 +539,23 @@ class _LevelNode extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: t.surface.withValues(alpha: 0.9),
+                color: level.spike
+                    ? t.danger
+                    : t.surface.withValues(alpha: 0.9),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
-                isCurrent
-                    ? 'PLAY • ${formatTileValue(level.goal)}'
-                    : 'Goal ${formatTileValue(level.goal)}',
+                isCurrent && level.spike
+                    ? 'PLAY • 🔥 HARD'
+                    : '${isCurrent ? 'PLAY • ' : ''}${mapLabel(level)}',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w900,
-                  color: isCurrent ? t.warning : t.textSecondary,
+                  color: level.spike
+                      ? Colors.white
+                      : isCurrent
+                      ? t.warning
+                      : t.textSecondary,
                 ),
               ),
             ),
@@ -602,4 +608,19 @@ class _BreatheState extends State<_Breathe>
     ),
     child: widget.child,
   );
+}
+
+/// Map label: the goal plus the level's twist, so the next challenge is
+/// visible before it starts.
+String mapLabel(LevelConfig level) {
+  final goal = formatTileValue(level.goal);
+  if (level.spike) return '🔥 HARD • $goal';
+  if (level.gravity) return '⬇ Cascade • $goal';
+  return switch (level.goalKind) {
+    GoalKind.clearIce => '🧊 Clear the ice',
+    GoalKind.makeTiles => 'Make ${level.goalCount}× $goal',
+    GoalKind.reach when level.hasMoveLimit => '👣 $goal in ${level.moveLimit}',
+    GoalKind.reach when level.walls.isNotEmpty => '🪨 Goal $goal',
+    GoalKind.reach => 'Goal $goal',
+  };
 }

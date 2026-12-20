@@ -27,8 +27,14 @@ class AnimateEvents extends BoardCommand {
     this.quickMerge = false,
     this.blast = false,
     this.timeBonusMs = 0,
+    this.board,
   });
   final List<BoardEvent> events;
+
+  /// The board after these events: once the animation has played out, the
+  /// Flame board checks itself against it and resyncs if anything drifted
+  /// (long gravity cascades interleaved with fast moves).
+  final Board? board;
 
   /// The Blast: merges ripple out, then the smallest tiles shatter.
   final bool blast;
@@ -213,7 +219,7 @@ class GameCubit extends Cubit<GameViewState> {
     this.engine = const GameEngine(),
     this.solver = const HintSolver(),
     this.policy = const AssistPolicy(),
-  }) : super(_initial(level, sessions, scores, engine, policy)) {
+  }) : super(_initial(level, sessions, scores, engine, progress)) {
     clock.value = state.game.timeLeftMs ?? 0;
   }
 
@@ -250,9 +256,11 @@ class GameCubit extends Cubit<GameViewState> {
     GameSessionRepository sessions,
     ScoreRepository scores,
     GameEngine engine,
-    AssistPolicy policy,
+    ProgressCubit progress,
   ) {
-    final game = sessions.load(level) ?? engine.newGame(level);
+    final game =
+        sessions.load(level) ??
+        engine.newGame(level, assist: progress.state.needsAssist(level));
     const none = AssistQuote.free(0);
     final best = scores.best(level.difficulty);
     return GameViewState(
@@ -388,6 +396,7 @@ class GameCubit extends Cubit<GameViewState> {
             scoreGained: scoreGained,
             combo: combo,
             timeBonusMs: timeBonusMs,
+            board: next.board,
           ),
         );
         // Merge sound and buzz fire from [mergeLanded] when the tiles touch
@@ -414,7 +423,12 @@ class GameCubit extends Cubit<GameViewState> {
       case MoveAccepted(state: final next, :final events, :final scoreGained):
         _clockOnFirstMove();
         _send(
-          AnimateEvents(events, scoreGained: scoreGained, quickMerge: true),
+          AnimateEvents(
+            events,
+            scoreGained: scoreGained,
+            quickMerge: true,
+            board: next.board,
+          ),
         );
         audio.play(Sfx.hint);
         _emitQuotes(next);
@@ -443,6 +457,7 @@ class GameCubit extends Cubit<GameViewState> {
             scoreGained: scoreGained,
             quickMerge: true,
             blast: true,
+            board: next.board,
           ),
         );
         audio.play(Sfx.win);
@@ -503,7 +518,7 @@ class GameCubit extends Cubit<GameViewState> {
     }
     if (isClosed) return;
     emit(state.copyWith(hammerArmed: false));
-    _send(AnimateEvents(r.events, quickMerge: true));
+    _send(AnimateEvents(r.events, quickMerge: true, board: r.state.board));
     audio.play(Sfx.undo);
     unawaited(haptics.play(HapticCue.win));
     _emitQuotes(r.state);
@@ -548,6 +563,9 @@ class GameCubit extends Cubit<GameViewState> {
 
   /// Drag feedback from the board (pick up, halfway detent, blocked).
   void dragCue(HapticCue cue) => unawaited(haptics.play(cue));
+
+  /// This attempt's loss was counted for the hidden help.
+  bool _lossCounted = false;
 
   /// Streak value before the last loss, so Undo / Continue can restore it.
   int? _streakBeforeLoss;
@@ -602,6 +620,10 @@ class GameCubit extends Cubit<GameViewState> {
       case GameStatus.lost:
         // Keep the session so "Undo & continue" works after a restart.
         await sessions.save(game);
+        if (!_lossCounted) {
+          _lossCounted = true;
+          await progress.recordLoss(game.level);
+        }
         _streakBeforeLoss ??= await progress.breakStreak(game.level);
         final rank = await _recordScore(game, won: false);
         if (isClosed) return;
@@ -761,7 +783,11 @@ class GameCubit extends Cubit<GameViewState> {
     _streakBeforeLoss = null;
     await sessions.clear(state.game.level);
     if (isClosed) return;
-    final g = engine.newGame(state.game.level);
+    _lossCounted = false;
+    final g = engine.newGame(
+      state.game.level,
+      assist: progress.state.needsAssist(state.game.level),
+    );
     emit(state.copyWith(paused: false, hammerArmed: false, clearResult: true));
     _emitQuotes(g);
     _send(SyncBoard(g.board));

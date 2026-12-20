@@ -73,7 +73,8 @@ void main() {
             game.update(moves.isEven ? 1 / 60 : 0.3);
             await game.ready();
           }
-          for (var i = 0; i < 90; i++) {
+          // Long enough for the longest cascade and the board's resync.
+          for (var i = 0; i < 240; i++) {
             game.update(1 / 60);
           }
           await game.ready();

@@ -113,7 +113,7 @@ void main() {
     expect(find.text('LEVEL MAP'), findsOneWidget);
     expect(find.bySemanticsLabel('Level 1'), findsOneWidget);
     expect(find.bySemanticsLabel('Level 2, locked'), findsOneWidget);
-    expect(find.text('PLAY • 32'), findsOneWidget);
+    expect(find.text('PLAY • Goal 32'), findsOneWidget);
     expect(
       find.bySemanticsLabel(
         RegExp(r'Streak level: Time Attack, locked, 0 of 5'),

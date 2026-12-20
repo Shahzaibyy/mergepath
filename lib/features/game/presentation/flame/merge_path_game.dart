@@ -23,6 +23,7 @@ class MergePathGame extends FlameGame<World> {
     required this.onMoveRequested,
     this.goal = 0,
     this.valueScale = 1,
+    this.gravity = false,
     this.onDragCue,
     this.onMergeLanded,
     this.onTileTapped,
@@ -33,6 +34,9 @@ class MergePathGame extends FlameGame<World> {
 
   final int gridSize;
   final int goal;
+
+  /// Gravity level: only sideways drags.
+  final bool gravity;
 
   /// The level's spawn base / 2: divides values for colour and juice, so
   /// effects follow a tile's tier within the level.
@@ -99,6 +103,7 @@ class MergePathGame extends FlameGame<World> {
         :final quickMerge,
         :final blast,
         :final timeBonusMs,
+        board: final after,
       ):
         board.animate(
           events,
@@ -106,6 +111,7 @@ class MergePathGame extends FlameGame<World> {
           quickMerge: quickMerge,
           blast: blast,
           timeBonusMs: timeBonusMs,
+          after: after,
         );
       case CelebrateWin(:final burst):
         board.celebrateWin(burst);

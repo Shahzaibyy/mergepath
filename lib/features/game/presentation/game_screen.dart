@@ -61,6 +61,7 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
     gridSize: _cubit.state.game.level.boardSize,
     goal: _cubit.state.game.level.goal,
     valueScale: _cubit.state.game.level.spawnBase ~/ 2,
+    gravity: _cubit.state.game.level.gravity,
     commands: _cubit.commands,
     onMoveRequested: _cubit.move,
     onReady: _cubit.attach,
@@ -78,6 +79,54 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _explainFeature());
+  }
+
+  /// The first time a level brings a new mechanic, a short card explains
+  /// it (once per mechanic, never on a resumed attempt).
+  Future<void> _explainFeature() async {
+    final g = _cubit.state.game;
+    if (!mounted || g.level.mode != GameMode.classic || g.moves > 0) return;
+    final feature = LevelCatalog.schedule[g.level.number - 1];
+    final tip = featureTip(feature);
+    if (tip == null) return;
+    final settings = context.read<SettingsCubit>();
+    if (settings.state.seenTips.contains(tip.key)) return;
+    await settings.markTipSeen(tip.key);
+    if (!mounted) return;
+    final t = GameThemeScope.of(context);
+    await showGameModal<void>(
+      context,
+      ModalCard(
+        title: tip.title,
+        color: t.info,
+        child: Builder(
+          builder: (context) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(tip.emoji, style: const TextStyle(fontSize: 56)),
+              const SizedBox(height: 8),
+              Text(
+                tip.body,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: t.textPrimary,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ChunkyButton(
+                label: 'Got it!',
+                color: t.success,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -182,11 +231,33 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                               scale: g.level.spawnBase ~/ 2,
                             )
                           else
-                            _GoalProgress(
-                              maxTile: g.board.maxValue,
-                              goal: g.level.goal,
-                              scale: g.level.spawnBase ~/ 2,
-                            ),
+                            switch (g.level.goalKind) {
+                              GoalKind.reach => _GoalProgress(
+                                maxTile: g.board.maxValue,
+                                goal: g.level.goal,
+                                scale: g.level.spawnBase ~/ 2,
+                              ),
+                              GoalKind.clearIce => _CountGoal(
+                                icon: '🧊',
+                                label: 'Ice left',
+                                done:
+                                    g.level.walls.values
+                                        .where(Wall.isIce)
+                                        .length -
+                                    g.board.iceCount,
+                                total: g.level.walls.values
+                                    .where(Wall.isIce)
+                                    .length,
+                                remaining: true,
+                              ),
+                              GoalKind.makeTiles => _CountGoal(
+                                tile: g.level.goal,
+                                scale: g.level.spawnBase ~/ 2,
+                                label: 'Made',
+                                done: g.current.made,
+                                total: g.level.goalCount,
+                              ),
+                            },
                           if (g.level.hasClock) ...[
                             const SizedBox(height: 10),
                             _ClockBar(
@@ -220,13 +291,35 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                                         alignment: Alignment.topCenter,
                                         child: Row(
                                           children: [
-                                            StatChip(
-                                              label: 'Score',
-                                              value: formatNumber(g.score),
+                                            Expanded(
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                alignment: Alignment.centerLeft,
+                                                child: Row(
+                                                  children: [
+                                                    StatChip(
+                                                      label: 'Score',
+                                                      value: formatNumber(
+                                                        g.score,
+                                                      ),
+                                                    ),
+                                                    if (g.nextSpawn !=
+                                                        null) ...[
+                                                      const SizedBox(width: 8),
+                                                      _NextChip(
+                                                        value: g.nextSpawn!,
+                                                        scale:
+                                                            g.level.spawnBase ~/
+                                                            2,
+                                                      ),
+                                                    ],
+                                                    const SizedBox(width: 8),
+                                                    _ComboChip(combo: g.combo),
+                                                  ],
+                                                ),
+                                              ),
                                             ),
                                             const SizedBox(width: 8),
-                                            _ComboChip(combo: g.combo),
-                                            const Spacer(),
                                             if (g.movesLeft != null) ...[
                                               _MovesLeftChip(
                                                 left: g.movesLeft!,
@@ -433,12 +526,201 @@ String _statusLine(GameViewState s) {
   if (s.hammerArmed) return 'Tap any tile to smash it';
   if (s.clockWaiting) return 'Make your first move to start the clock';
   if (s.blastReady) return 'Blast is ready! Tap it to burst the board';
-  return switch (g.level.mode) {
-    GameMode.bigBlock => 'Merge everything into one block',
-    GameMode.timeAttack =>
-      'Reach ${formatTileValue(g.level.goal)} before time runs out',
-    GameMode.classic => 'Merges and combos charge the Blast',
+  final l = g.level;
+  if (l.mode == GameMode.bigBlock) return 'Merge everything into one block';
+  if (l.mode == GameMode.timeAttack) {
+    return 'Reach ${formatTileValue(l.goal)} before time runs out';
+  }
+  if (l.gravity) return 'Slide sideways: tiles fall and chain-merge!';
+  return switch (l.goalKind) {
+    GoalKind.clearIce => 'Merge right next to the ice to crack it',
+    GoalKind.makeTiles =>
+      'Make ${l.goalCount} tiles of ${formatTileValue(l.goal)}',
+    GoalKind.reach when l.spike => 'Hard Level: rocks and a tight move budget',
+    GoalKind.reach when l.walls.isNotEmpty =>
+      'Rocks block the way. Plan around them',
+    GoalKind.reach => 'Merges and combos charge the Blast',
   };
+}
+
+/// A one-time explainer for a level mechanic.
+typedef FeatureTip = ({String key, String emoji, String title, String body});
+
+FeatureTip? featureTip(LevelFeature f) => switch (f) {
+  LevelFeature.classic => null,
+  LevelFeature.rocks => (
+    key: 'rocks',
+    emoji: '🪨',
+    title: 'Rocks!',
+    body:
+        'Rocks block their cell. Tiles can\'t move into them, so plan '
+        'your merges around them.',
+  ),
+  LevelFeature.cascade => (
+    key: 'cascade',
+    emoji: '⬇️',
+    title: 'Cascade Level',
+    body:
+        'Tiles fall down! Slide a tile left or right. Matching tiles that '
+        'touch merge on their own and set off chain reactions. Push a tile '
+        'into a taller stack and it hops on top.',
+  ),
+  LevelFeature.spike => (
+    key: 'spike',
+    emoji: '🔥',
+    title: 'Hard Level',
+    body:
+        'Rocks and a tight move budget. It\'s tough, but a win pays 50% '
+        'more coins!',
+  ),
+  LevelFeature.ice || LevelFeature.rocksAndIce => (
+    key: 'ice',
+    emoji: '🧊',
+    title: 'Clear the Ice',
+    body:
+        'Ice blocks a cell. Every merge right next to it cracks it. Break '
+        'all the ice to win.',
+  ),
+  LevelFeature.make => (
+    key: 'make',
+    emoji: '🎯',
+    title: 'Make Tiles',
+    body:
+        'Make the goal tile more than once. Each one you create counts, '
+        'even if you merge it again later.',
+  ),
+  LevelFeature.moves => (
+    key: 'moves',
+    emoji: '👣',
+    title: 'Move Budget',
+    body:
+        'This level has a limited number of moves. Watch the counter in '
+        'the top right and make every move count.',
+  ),
+};
+
+/// Top bar title for a level.
+String levelTitle(LevelConfig level) => switch (level.mode) {
+  GameMode.timeAttack => 'TIME ATTACK • ${formatTileValue(level.goal)}',
+  GameMode.bigBlock => 'ONE BIG BLOCK • ${formatTileValue(level.goal)}',
+  GameMode.classic =>
+    '${level.spike ? '🔥 HARD ' : ''}LEVEL ${level.number} • '
+        '${switch (level.goalKind) {
+          GoalKind.reach => 'GOAL ${formatTileValue(level.goal)}',
+          GoalKind.clearIce => 'CLEAR THE ICE',
+          GoalKind.makeTiles => 'MAKE ${level.goalCount}× ${formatTileValue(level.goal)}',
+        }}',
+};
+
+/// The NEXT tile from the spawn bag, so every slide can be planned.
+class _NextChip extends StatelessWidget {
+  const _NextChip({required this.value, required this.scale});
+  final int value;
+  final int scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    return Semantics(
+      label: 'Next tile $value',
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 6)],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'NEXT',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: t.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 6),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+              child: MiniTile(
+                key: ValueKey(value),
+                value: value,
+                size: 28,
+                scale: scale,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Goal progress for "clear the ice" and "make N tiles".
+class _CountGoal extends StatelessWidget {
+  const _CountGoal({
+    required this.label,
+    required this.done,
+    required this.total,
+    this.icon,
+    this.tile,
+    this.scale = 1,
+    this.remaining = false,
+  });
+  final String label;
+  final int done;
+  final int total;
+  final String? icon;
+  final int? tile;
+  final int scale;
+
+  /// Show "left" (total - done) instead of "done/total".
+  final bool remaining;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    final p = total <= 0 ? 1.0 : (done / total).clamp(0.0, 1.0);
+    return Semantics(
+      label: '$label ${remaining ? total - done : done} of $total',
+      child: Row(
+        children: [
+          if (tile != null)
+            MiniTile(value: tile!, size: 30, scale: scale)
+          else
+            SizedBox(
+              width: 30,
+              child: Text(icon ?? '', style: const TextStyle(fontSize: 24)),
+            ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: p),
+                duration: const Duration(milliseconds: 450),
+                curve: Curves.easeOutBack,
+                builder: (_, v, _) => LinearProgressIndicator(
+                  value: v.clamp(0.0, 1.0),
+                  minHeight: 12,
+                  backgroundColor: t.slotColor,
+                  color: p >= 1 ? t.success : t.info,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            remaining ? '${total - done} left' : '$done/$total',
+            style: TextStyle(fontWeight: FontWeight.w900, color: t.textPrimary),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The Blast meter: merges fill it (combos faster). Full, it turns into a
@@ -606,14 +888,7 @@ class _TopBar extends StatelessWidget {
               border: Border.all(color: t.info.withValues(alpha: 0.4)),
             ),
             child: Text(
-              switch (level.mode) {
-                GameMode.classic =>
-                  'LEVEL ${level.number} • GOAL ${formatTileValue(level.goal)}',
-                GameMode.timeAttack =>
-                  'TIME ATTACK • ${formatTileValue(level.goal)}',
-                GameMode.bigBlock =>
-                  'ONE BIG BLOCK • ${formatTileValue(level.goal)}',
-              },
+              levelTitle(level),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
@@ -812,7 +1087,7 @@ class _MovesLeftChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        '$left MOVES LEFT',
+        '$left MOVES',
         style: const TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.w900,

@@ -59,6 +59,7 @@ class ProgressCubit extends Cubit<PlayerProgress> {
     if (score > (best[level.id] ?? 0)) best[level.id] = score;
     final burst = burstCoins.clamp(0, Economy.burstCoinCap);
     final missions = _missions.copyWith(wins: _missions.wins + 1);
+    final losses = {...state.losses}..remove(level.id);
     if (level.mode.isStreak) {
       final coins = Economy.streakWinCoins + burst;
       await _save(
@@ -68,6 +69,7 @@ class ProgressCubit extends Cubit<PlayerProgress> {
           winStreak: 0,
           streakLevelsWon: state.streakLevelsWon + 1,
           missions: missions,
+          losses: losses,
         ),
       );
       return WinReward(coins: coins, burstCoins: burst, firstClear: true);
@@ -76,13 +78,13 @@ class ProgressCubit extends Cubit<PlayerProgress> {
     final stars0 = {...state.stars};
     if (stars > prevStars) stars0[level.id] = stars;
     final firstClear = prevStars == 0;
-    final coins =
-        Economy.winCoins(
-          firstClear: firstClear,
-          stars: stars,
-          newStars: (stars - prevStars).clamp(0, 3),
-        ) +
-        burst;
+    final base = Economy.winCoins(
+      firstClear: firstClear,
+      stars: stars,
+      newStars: (stars - prevStars).clamp(0, 3),
+    );
+    // Hard Levels pay 50% more.
+    final coins = (level.spike ? (base * 3) ~/ 2 : base) + burst;
     await _save(
       state.copyWith(
         stars: stars0,
@@ -90,6 +92,7 @@ class ProgressCubit extends Cubit<PlayerProgress> {
         coins: state.coins + coins,
         winStreak: (state.winStreak + 1).clamp(0, StreakLevels.winsNeeded),
         missions: missions,
+        losses: losses,
       ),
     );
     return WinReward(coins: coins, burstCoins: burst, firstClear: firstClear);
@@ -106,6 +109,13 @@ class ProgressCubit extends Cubit<PlayerProgress> {
     await _save(state.copyWith(winStreak: 0));
     return before;
   }
+
+  /// Counts a lost attempt on [level] (for the hidden help).
+  Future<void> recordLoss(LevelConfig level) => _save(
+    state.copyWith(
+      losses: {...state.losses, level.id: (state.losses[level.id] ?? 0) + 1},
+    ),
+  );
 
   /// Gives back a streak broken by a loss the player then undid.
   Future<void> restoreStreak(int value) async {

@@ -80,7 +80,16 @@ void main() {
     test('always offers a merge on the first turn', () {
       for (final d in Difficulty.values) {
         for (final level in LevelCatalog.levelsFor(d)) {
+          // Cascade levels merge on their own; there the promise is a move.
           final s = engine.newGame(level);
+          if (level.gravity) {
+            expect(
+              engine.legalMoves(s.board, gravity: true),
+              isNotEmpty,
+              reason: level.id,
+            );
+            continue;
+          }
           final merges = engine
               .legalMoves(s.board)
               .where((m) => s.board.tileAt(m.to) != null);

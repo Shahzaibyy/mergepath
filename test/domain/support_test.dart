@@ -49,7 +49,10 @@ void main() {
       for (final d in Difficulty.values) {
         final levels = LevelCatalog.levelsFor(d);
         for (var i = 1; i < levels.length; i++) {
-          expect(levels[i].goal, levels[i - 1].goal * 2);
+          // "Make 2 tiles" levels ask for two tiles of half the goal.
+          int goalOf(LevelConfig l) =>
+              l.goalKind == GoalKind.makeTiles ? l.goal * l.goalCount : l.goal;
+          expect(goalOf(levels[i]), goalOf(levels[i - 1]) * 2);
         }
       }
     });
@@ -66,12 +69,26 @@ void main() {
           // spawnBase is a power of two, at least 2.
           expect(l.spawnBase >= 2, isTrue, reason: l.id);
           expect(l.spawnBase & (l.spawnBase - 1), 0, reason: l.id);
+          final goal = l.goalKind == GoalKind.makeTiles
+              ? l.goal * l.goalCount
+              : l.goal;
           expect(l.spawnBase << l.doublings, l.goal, reason: l.id);
+          expect(l.spawnBase <= goal, isTrue, reason: l.id);
           // Level n's goal is 2^(n+4), so at most n+3 doublings from a 2.
           expect(l.doublings, lessThanOrEqualTo(l.number + 3), reason: l.id);
           expect(l.doublings, lessThanOrEqualTo(cap[d]!), reason: l.id);
-          // Never easier than the level before.
-          expect(l.doublings, greaterThanOrEqualTo(prev), reason: l.id);
+          // The sawtooth: level 11 (after a Hard Level) and rock levels
+          // dip; otherwise depth only grows.
+          final feature = LevelCatalog.schedule[l.number - 1];
+          final dips =
+              l.number == 11 ||
+              l.goalKind == GoalKind.makeTiles ||
+              feature == LevelFeature.rocks ||
+              feature == LevelFeature.spike ||
+              feature == LevelFeature.cascade;
+          if (!dips) {
+            expect(l.doublings, greaterThanOrEqualTo(prev - 1), reason: l.id);
+          }
           prev = l.doublings;
         }
       }

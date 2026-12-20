@@ -44,4 +44,7 @@ class SettingsCubit extends Cubit<AppSettings> {
       _update(state.copyWith(seenTutorial: true));
   Future<void> markQuickMergeTipSeen() =>
       _update(state.copyWith(seenQuickMergeTip: true));
+
+  Future<void> markTipSeen(String tip) =>
+      _update(state.copyWith(seenTips: {...state.seenTips, tip}));
 }

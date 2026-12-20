@@ -8,6 +8,7 @@ class AppSettings {
     this.themeId = 'pastel_gummy',
     this.seenTutorial = false,
     this.seenQuickMergeTip = false,
+    this.seenTips = const {},
   });
 
   final bool soundEffects;
@@ -19,6 +20,9 @@ class AppSettings {
   /// The one-time "Quick Merge" coach mark was dismissed.
   final bool seenQuickMergeTip;
 
+  /// One-time level mechanic explainers already shown (feature names).
+  final Set<String> seenTips;
+
   AppSettings copyWith({
     bool? soundEffects,
     bool? music,
@@ -26,6 +30,7 @@ class AppSettings {
     String? themeId,
     bool? seenTutorial,
     bool? seenQuickMergeTip,
+    Set<String>? seenTips,
   }) => AppSettings(
     soundEffects: soundEffects ?? this.soundEffects,
     music: music ?? this.music,
@@ -33,6 +38,7 @@ class AppSettings {
     themeId: themeId ?? this.themeId,
     seenTutorial: seenTutorial ?? this.seenTutorial,
     seenQuickMergeTip: seenQuickMergeTip ?? this.seenQuickMergeTip,
+    seenTips: seenTips ?? this.seenTips,
   );
 
   Map<String, dynamic> toJson() => {
@@ -42,6 +48,7 @@ class AppSettings {
     'theme': themeId,
     'tutorial': seenTutorial,
     'qmTip': seenQuickMergeTip,
+    'tips': seenTips.toList()..sort(),
   };
 
   static AppSettings fromJson(Map<String, dynamic>? j) => j == null
@@ -53,6 +60,7 @@ class AppSettings {
           themeId: j['theme'] as String? ?? 'pastel_gummy',
           seenTutorial: j['tutorial'] as bool? ?? false,
           seenQuickMergeTip: j['qmTip'] as bool? ?? false,
+          seenTips: {...((j['tips'] as List?) ?? const []).cast<String>()},
         );
 }
 

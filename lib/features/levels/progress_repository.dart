@@ -22,6 +22,7 @@ class PlayerProgress {
     this.missions = const MissionLog(),
     this.adCoinsDay,
     this.adCoinsToday = 0,
+    this.losses = const {},
   });
 
   /// level id ('easy-3') -> best stars (1..3).
@@ -64,6 +65,15 @@ class PlayerProgress {
   /// Day and count of "free coins" ads watched, for the daily cap.
   final String? adCoinsDay;
   final int adCoinsToday;
+
+  /// Losses in a row per level id; cleared by a win. Drives the hidden
+  /// help (see [needsAssist]).
+  final Map<String, int> losses;
+
+  /// After this many losses in a row, the next attempt is quietly kinder.
+  static const assistAfterLosses = 2;
+
+  bool needsAssist(LevelConfig l) => (losses[l.id] ?? 0) >= assistAfterLosses;
 
   bool get streakUnlocked => winStreak >= StreakLevels.winsNeeded;
 
@@ -148,6 +158,7 @@ class PlayerProgress {
     MissionLog? missions,
     String? adCoinsDay,
     int? adCoinsToday,
+    Map<String, int>? losses,
   }) => PlayerProgress(
     stars: stars ?? this.stars,
     bestScores: bestScores ?? this.bestScores,
@@ -164,6 +175,7 @@ class PlayerProgress {
     missions: missions ?? this.missions,
     adCoinsDay: adCoinsDay ?? this.adCoinsDay,
     adCoinsToday: adCoinsToday ?? this.adCoinsToday,
+    losses: losses ?? this.losses,
   );
 
   Map<String, dynamic> toJson() => {
@@ -182,6 +194,7 @@ class PlayerProgress {
     'missions': missions.toJson(),
     'adCoinsDay': adCoinsDay,
     'adCoins': adCoinsToday,
+    if (losses.isNotEmpty) 'losses': losses,
   };
 
   static PlayerProgress fromJson(Map<String, dynamic>? j) => j == null
@@ -211,6 +224,7 @@ class PlayerProgress {
           missions: MissionLog.fromJson(j['missions'] as Map<String, dynamic>?),
           adCoinsDay: j['adCoinsDay'] as String?,
           adCoinsToday: j['adCoins'] as int? ?? 0,
+          losses: Map<String, int>.from(j['losses'] as Map? ?? {}),
         );
 }
 

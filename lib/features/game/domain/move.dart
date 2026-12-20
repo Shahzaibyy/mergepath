@@ -87,6 +87,19 @@ class TileRemoved extends BoardEvent {
   final Position at;
 }
 
+/// A merge chipped the ice at [at]; [hitsLeft] 0 means it broke.
+class IceCracked extends BoardEvent {
+  const IceCracked({required this.at, required this.hitsLeft});
+  final Position at;
+  final int hitsLeft;
+}
+
+/// Gravity levels: everything before this lands before the next wave of
+/// falls and chain merges starts.
+class CascadeStep extends BoardEvent {
+  const CascadeStep();
+}
+
 /// Why a move was rejected.
 enum MoveRejection {
   notAdjacent,
@@ -106,4 +119,10 @@ enum MoveRejection {
 
   /// Hammer on an empty cell, the last tile, or a One Big Block board.
   cannotSmash,
+
+  /// Into a rock or ice.
+  blocked,
+
+  /// Up or down on a gravity board.
+  sidewaysOnly,
 }
