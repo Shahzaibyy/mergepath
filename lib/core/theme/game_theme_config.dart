@@ -16,6 +16,9 @@ enum TileStyle {
 
   /// Thick outline and a hard shadow band.
   celShaded,
+
+  /// Premium: overlapping dragon scales under a gold rim.
+  dragon,
 }
 
 /// Which bundled sound set a theme prefers. All packs fall back to the
@@ -49,6 +52,7 @@ class GameThemeConfig {
     this.fontFamily,
     this.outlineColor = const Color(0xFF2B2B3A),
     this.unlockStars = 0,
+    this.coinPrice = 0,
   });
 
   final String id;
@@ -85,6 +89,11 @@ class GameThemeConfig {
 
   /// Stars needed to unlock this theme for free (0 = always unlocked).
   final int unlockStars;
+
+  /// Premium skins are bought with coins only (0 = not for sale).
+  final int coinPrice;
+
+  bool get isPremium => coinPrice > 0;
 
   /// Colour for [value]. [scale] divides it first, so a level whose
   /// spawns are 16s colours a 16 like a 2: colours follow the tier within

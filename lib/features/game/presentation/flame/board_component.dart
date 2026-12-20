@@ -318,11 +318,13 @@ class BoardComponent extends PositionComponent
     List<BoardEvent> events, {
     int combo = 0,
     bool quickMerge = false,
+    bool blast = false,
     int timeBonusMs = 0,
   }) {
     clearHint();
     _idle = 0;
     var merges = 0;
+    var shattered = 0;
     for (final e in events) {
       switch (e) {
         case TileMoved(:final tileId, :final from, :final to):
@@ -366,7 +368,47 @@ class BoardComponent extends PositionComponent
           );
         case TileSpawned(:final tileId, :final at, :final value):
           _addTile(tileId, value, at).spawnIn(delay: 0.12);
+        case TileRemoved(:final tileId, :final at):
+          final t = _tilesById.remove(tileId);
+          if (_tilesByCell[at] == t) _tilesByCell.remove(at);
+          if (t == null) continue;
+          t.dying = true;
+          // Shatters go off after the merge wave has landed.
+          final delay = merges * rippleStep + 0.12 + shattered * 0.05;
+          shattered++;
+          _after(delay, () {
+            _discard(t);
+            _shatter(at, game.colorFor(t.value));
+          });
       }
+    }
+    if (blast) {
+      add(
+        ShockwaveComponent(
+          position: size / 2,
+          color: game.theme.warning,
+          maxRadius: size.x * 0.75,
+          life: 0.6,
+        ),
+      );
+      add(
+        ScorePopup(
+          text: 'BLAST!',
+          position: size / 2,
+          color: game.theme.warning,
+          fontSize: cellSize * 0.6,
+          rise: cellSize * 0.7,
+          life: 1.1,
+        ),
+      );
+      shake(0.05);
+      _after(merges * rippleStep + 0.15, () => shake(0.04));
+      return;
+    }
+    if (quickMerge && merges == 0 && shattered > 0) {
+      // Hammer smash.
+      shake(0.03);
+      return;
     }
     if (quickMerge && merges > 0) {
       add(
@@ -400,6 +442,57 @@ class BoardComponent extends PositionComponent
         ),
       );
     }
+  }
+
+  /// Runs [f] after [seconds] of game time (paused with the game).
+  void _after(double seconds, void Function() f) {
+    if (seconds <= 0) {
+      f();
+      return;
+    }
+    add(TimerComponent(period: seconds, removeOnFinish: true, onTick: f));
+  }
+
+  /// A tile explodes: shards in its colour plus a white flash ring.
+  void _shatter(Position at, Color color) {
+    _burst(at, color, 6);
+    add(
+      ShockwaveComponent(
+        position: cellCenter(at),
+        color: const Color(0xFFFFFFFF),
+        maxRadius: cellSize * 0.8,
+        life: 0.3,
+      ),
+    );
+  }
+
+  /// End of a won level: the leftover tiles pop one after another, each
+  /// throwing a "+1" coin, like fireworks after the finale.
+  void celebrateWin(List<Position> burst) {
+    clearHint();
+    for (var i = 0; i < burst.length; i++) {
+      final at = burst[i];
+      _after(0.35 + i * 0.11, () {
+        final t = _tilesByCell.remove(at);
+        if (t != null) {
+          _tilesById.remove(t.tileId);
+          _discard(t);
+          _shatter(at, game.colorFor(t.value));
+        }
+        add(
+          ScorePopup(
+            text: '+1 🪙',
+            position: cellCenter(at),
+            color: const Color(0xFFFFA000),
+            fontSize: cellSize * 0.32,
+            rise: cellSize * 1.1,
+            life: 0.9,
+          ),
+        );
+        game.onMergeLanded?.call(2, 1);
+      });
+    }
+    _after(0.2, () => shake(0.02));
   }
 
   void _discard(TileComponent t) {

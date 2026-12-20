@@ -80,6 +80,13 @@ class TileSpawned extends BoardEvent {
   final int value;
 }
 
+/// A tile was destroyed by the Blast or the Hammer.
+class TileRemoved extends BoardEvent {
+  const TileRemoved({required this.tileId, required this.at});
+  final int tileId;
+  final Position at;
+}
+
 /// Why a move was rejected.
 enum MoveRejection {
   notAdjacent,
@@ -93,4 +100,10 @@ enum MoveRejection {
 
   /// Quick Merge with no uses left this level.
   noQuickMerges,
+
+  /// Blast pressed before the meter is full.
+  blastNotReady,
+
+  /// Hammer on an empty cell, the last tile, or a One Big Block board.
+  cannotSmash,
 }

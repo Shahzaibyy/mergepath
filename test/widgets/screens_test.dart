@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:merge_path/app/app.dart';
 import 'package:merge_path/app/app_services.dart';
 import 'package:merge_path/app/routes.dart';
+import 'package:merge_path/core/widgets/widgets.dart';
+import 'package:merge_path/features/economy/economy.dart';
 import 'package:merge_path/features/levels/progress_repository.dart';
 import 'package:merge_path/features/settings/data/settings_repository.dart';
 
@@ -12,9 +14,19 @@ Future<void> _dismissSnackBars(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Future<AppServices> _services({bool seenTutorial = true}) async {
+/// Already checked in today, so the daily reward popup stays away unless a
+/// test wants it.
+Future<AppServices> _services({
+  bool seenTutorial = true,
+  bool checkedIn = true,
+}) async {
   final s = AppServices.test();
   await s.settings.save(AppSettings(seenTutorial: seenTutorial));
+  if (checkedIn) {
+    await s.progress.save(
+      PlayerProgress(lastPlayedDay: dayKey(DateTime.now())),
+    );
+  }
   return s;
 }
 
@@ -70,6 +82,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('HOW TO PLAY'), findsOneWidget);
+    await tester.ensureVisible(find.text('GOT IT!'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('GOT IT!'));
     await tester.pumpAndSettle();
     expect(find.text('HOW TO PLAY'), findsNothing);
@@ -216,11 +230,80 @@ void main() {
       MergePathApp(services: await _services(), initialRoute: Routes.home),
     );
     await tester.pumpAndSettle();
-    // The daily bonus snackbar is showing on Home.
+    ScaffoldMessenger.of(tester.element(find.text('PLAY')))
+        .showSnackBar(const SnackBar(content: Text('hello')));
+    await tester.pump();
     expect(find.byType(SnackBar), findsOneWidget);
     await tester.tap(find.text('PLAY'));
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('first visit of the day shows the daily reward calendar', (
+    tester,
+  ) async {
+    _phone(tester);
+    final services = await _services(checkedIn: false);
+    await tester.pumpWidget(
+      MergePathApp(services: services, initialRoute: Routes.home),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('DAILY REWARD'), findsOneWidget);
+    expect(find.text('+${Economy.dailyCalendar.first}'), findsOneWidget);
+    await tester.tap(find.text('COLLECT'));
+    await tester.pumpAndSettle();
+    expect(find.text('DAILY REWARD'), findsNothing);
+    expect(services.progress.load().coins, Economy.dailyCalendar.first);
+    // Home links to the rescue story, the shop and the missions.
+    expect(find.text('RESCUE'), findsOneWidget);
+    expect(find.text('SHOP'), findsOneWidget);
+    expect(find.text('MISSIONS'), findsOneWidget);
+  });
+
+  testWidgets('rescue screen saves a character for coins', (tester) async {
+    _phone(tester);
+    final services = await _services();
+    await services.progress.save(
+      PlayerProgress(lastPlayedDay: dayKey(DateTime.now()), coins: 100),
+    );
+    await tester.pumpWidget(
+      MergePathApp(services: services, initialRoute: Routes.home),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Rescue'));
+    await tester.pumpAndSettle();
+    expect(find.text('RESCUE ADVENTURE'), findsOneWidget);
+    expect(find.text('Kitten'), findsOneWidget);
+    final rescue = find.widgetWithText(ChunkyButton, '60');
+    await tester.ensureVisible(rescue);
+    await tester.pumpAndSettle();
+    await tester.tap(rescue);
+    await tester.pumpAndSettle();
+    expect(find.text('RESCUED!'), findsOneWidget);
+    await tester.tap(find.text('YAY!'));
+    await tester.pumpAndSettle();
+    final p = services.progress.load();
+    expect(p.rescued, contains('kitten'));
+    expect(p.coins, 40);
+  });
+
+  testWidgets('shop sells hammers for coins', (tester) async {
+    _phone(tester);
+    final services = await _services();
+    await services.progress.save(
+      PlayerProgress(lastPlayedDay: dayKey(DateTime.now()), coins: 200),
+    );
+    await tester.pumpWidget(
+      MergePathApp(services: services, initialRoute: Routes.shop),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('${Economy.hammerCost}'));
+    await tester.pumpAndSettle();
+    final p = services.progress.load();
+    expect(p.hammers, 1);
+    expect(p.coins, 200 - Economy.hammerCost);
+    await tester.scrollUntilVisible(find.text('Ember Dragon'), 300);
+    expect(find.text('Ember Dragon'), findsOneWidget);
   });
 
   testWidgets('settings no longer sells a paid upgrade', (tester) async {
@@ -254,6 +337,8 @@ void main() {
     expect(find.text('UNDO'), findsOneWidget);
     expect(find.text('HINT'), findsOneWidget);
     expect(find.text('QUICK MERGE'), findsOneWidget);
+    expect(find.text('HAMMER'), findsOneWidget);
+    expect(find.text('BLAST 0/12'), findsOneWidget);
     expect(find.text('x3'), findsNWidgets(2)); // free uses replace "(AD)"
     expect(find.text('x2'), findsOneWidget); // Quick Merge uses (Medium)
     // First time: the Quick Merge coach mark explains it.

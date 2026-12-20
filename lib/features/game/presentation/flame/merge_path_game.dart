@@ -25,6 +25,7 @@ class MergePathGame extends FlameGame<World> {
     this.valueScale = 1,
     this.onDragCue,
     this.onMergeLanded,
+    this.onTileTapped,
     required Stream<BoardCommand> commands,
     this.onReady,
   }) : _commandStream = commands,
@@ -64,6 +65,12 @@ class MergePathGame extends FlameGame<World> {
   /// False while an overlay is showing.
   bool inputEnabled = true;
 
+  /// The Hammer is raised: taps smash tiles and drags are off.
+  bool hammerArmed = false;
+
+  /// A tile was tapped while [hammerArmed].
+  final void Function(Position cell)? onTileTapped;
+
   late final BoardComponent board;
 
   @override
@@ -90,14 +97,18 @@ class MergePathGame extends FlameGame<World> {
         :final events,
         :final combo,
         :final quickMerge,
+        :final blast,
         :final timeBonusMs,
       ):
         board.animate(
           events,
           combo: combo,
           quickMerge: quickMerge,
+          blast: blast,
           timeBonusMs: timeBonusMs,
         );
+      case CelebrateWin(:final burst):
+        board.celebrateWin(burst);
       case RejectMove(:final move):
         board.reject(move);
       case ShowHint(:final move):

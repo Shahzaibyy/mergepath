@@ -3,6 +3,7 @@ import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:merge_path/app/app_services.dart';
 import 'package:merge_path/core/theme/theme_registry.dart';
+import 'package:merge_path/features/economy/economy.dart';
 import 'package:merge_path/features/game/application/game_cubit.dart';
 import 'package:merge_path/features/game/domain/domain.dart';
 import 'package:merge_path/features/game/presentation/flame/merge_path_game.dart';
@@ -84,12 +85,17 @@ void main() {
           expect(status, isNot(GameStatus.playing));
           expect(cubit.state.result, isNotNull);
 
-          // The board on screen matches the rules' board exactly.
+          // The board on screen matches the rules' board exactly, except
+          // that a win bursts up to [Economy.burstCoinCap] leftover tiles
+          // into coins.
           final board = cubit.state.game.board;
           final tiles = game.board.children.whereType<TileComponent>().toList();
+          final burst = status == GameStatus.won
+              ? (board.tiles.length - 1).clamp(0, Economy.burstCoinCap)
+              : 0;
           expect(
             tiles.length,
-            board.tiles.length,
+            board.tiles.length - burst,
             reason: 'screen vs rules:\n$board',
           );
           for (final t in tiles) {

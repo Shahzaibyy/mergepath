@@ -31,6 +31,8 @@ abstract final class TilePainter {
         _glow(canvas, rect, rr, base);
       case TileStyle.celShaded:
         _cel(canvas, rect, rr, r, base, theme.outlineColor);
+      case TileStyle.dragon:
+        _dragon(canvas, rect, rr, base);
     }
     if (highlighted) {
       canvas.drawRRect(
@@ -165,6 +167,96 @@ abstract final class TilePainter {
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, rect.width * 0.12),
     );
     c.drawRRect(rr, Paint()..color = base);
+  }
+
+  static const _goldLight = Color(0xFFFFE9A6);
+  static const _gold = Color(0xFFE0A93B);
+  static const _goldDark = Color(0xFF8A5A12);
+
+  /// Dragon scale: a domed body, rows of overlapping scales (each a
+  /// half-disc with a darker lower edge, offset by half a scale on odd
+  /// rows like real scales), a gold rim and a gem at the top.
+  static void _dragon(Canvas c, Rect rect, RRect rr, Color base) {
+    final w = rect.width;
+    c.drawRRect(
+      rr.shift(Offset(0, w * 0.06)),
+      Paint()
+        ..color = const Color(0x88000000)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.05),
+    );
+    c.drawRRect(
+      rr,
+      Paint()
+        ..shader = Gradient.radial(
+          Offset(rect.left + w * 0.35, rect.top + w * 0.3),
+          w * 0.9,
+          [_tint(base, 0.28), base, _shade(base, 0.35)],
+          [0, 0.55, 1],
+        ),
+    );
+    c.save();
+    c.clipRRect(rr);
+    final s = w / 4.2; // scale width
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.018
+      ..color = _shade(base, 0.4).withValues(alpha: 0.55);
+    final shine = Paint()..color = _tint(base, 0.35).withValues(alpha: 0.22);
+    var row = 0;
+    for (var y = rect.top - s * 0.2; y < rect.bottom + s; y += s * 0.55) {
+      final offset = row.isOdd ? s / 2 : 0.0;
+      for (var x = rect.left - s + offset; x < rect.right + s; x += s) {
+        final arc = Rect.fromCenter(
+          center: Offset(x + s / 2, y),
+          width: s,
+          height: s,
+        );
+        c.drawArc(arc.deflate(s * 0.18), 0.4, 2.3, false, shine);
+        c.drawArc(arc, 0, 3.14159, false, edge);
+      }
+      row++;
+    }
+    c.restore();
+    // Gold rim with a light top edge and a dark bottom edge.
+    c.drawRRect(
+      rr.deflate(w * 0.025),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.05
+        ..shader = Gradient.linear(
+          rect.topLeft,
+          rect.bottomRight,
+          [_goldLight, _gold, _goldDark],
+          [0, 0.45, 1],
+        ),
+    );
+    // Gem on the top edge.
+    final g = w * 0.07;
+    final gem = Path()
+      ..moveTo(rect.center.dx, rect.top - g * 0.2)
+      ..lineTo(rect.center.dx + g, rect.top + g)
+      ..lineTo(rect.center.dx, rect.top + g * 2.2)
+      ..lineTo(rect.center.dx - g, rect.top + g)
+      ..close();
+    c.drawPath(gem, Paint()..color = _gold);
+    c.drawPath(
+      gem,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.012
+        ..color = _goldDark,
+    );
+    // Gloss.
+    final gloss = Rect.fromLTWH(
+      rect.left + w * 0.14,
+      rect.top + w * 0.12,
+      w * 0.3,
+      w * 0.1,
+    );
+    c.drawRRect(
+      RRect.fromRectAndRadius(gloss, Radius.circular(gloss.height)),
+      Paint()..color = const Color(0x55FFFFFF),
+    );
   }
 
   static void _cel(

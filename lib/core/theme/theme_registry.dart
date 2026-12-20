@@ -185,12 +185,93 @@ abstract final class ThemeRegistry {
     unlockStars: 36,
   );
 
+  /// Premium: fire-red dragon scales with gold rims on a night sky.
+  static const emberDragon = GameThemeConfig(
+    id: 'ember_dragon',
+    name: 'Ember Dragon',
+    tagline: 'Fire scales, golden rims',
+    isDark: true,
+    backgroundTop: Color(0xFF2A0F17),
+    backgroundBottom: Color(0xFF12070C),
+    surface: Color(0xFF3A1621),
+    boardColor: Color(0xFF240C13),
+    slotColor: Color(0xFF3D1A24),
+    textPrimary: Color(0xFFFFF1DC),
+    textSecondary: Color(0xFFD7A99A),
+    success: Color(0xFF39C989),
+    info: Color(0xFF5AA9F0),
+    warning: Color(0xFFFFA62B),
+    danger: Color(0xFFFF4D5E),
+    tilePalette: [
+      Color(0xFF8C2F39), // 2
+      Color(0xFFB23A3A),
+      Color(0xFFD9502F),
+      Color(0xFFE8772E),
+      Color(0xFFF2A23A),
+      Color(0xFFC2185B),
+      Color(0xFF8E24AA),
+      Color(0xFF5E35B1),
+      Color(0xFF1E88E5),
+      Color(0xFF00897B),
+      Color(0xFFFFC400),
+    ],
+    tileTextColor: Color(0xFFFFFFFF),
+    tileStyle: TileStyle.dragon,
+    cornerRadius: 0.2,
+    soundPack: SoundPack.synth,
+    coinPrice: 3000,
+  );
+
+  /// Premium: jade dragon scales, cheaper first goal.
+  static const jadeDragon = GameThemeConfig(
+    id: 'jade_dragon',
+    name: 'Jade Dragon',
+    tagline: 'Emerald scales from the misty peaks',
+    isDark: true,
+    backgroundTop: Color(0xFF0F2A22),
+    backgroundBottom: Color(0xFF07140F),
+    surface: Color(0xFF173A2F),
+    boardColor: Color(0xFF0C2119),
+    slotColor: Color(0xFF1A3A2E),
+    textPrimary: Color(0xFFEFFFF6),
+    textSecondary: Color(0xFF9FCBB5),
+    success: Color(0xFF3DDC97),
+    info: Color(0xFF4FC3F7),
+    warning: Color(0xFFFFC145),
+    danger: Color(0xFFFF6B6B),
+    tilePalette: [
+      Color(0xFF2E7D5B),
+      Color(0xFF2F9E6E),
+      Color(0xFF26A69A),
+      Color(0xFF00838F),
+      Color(0xFF558B2F),
+      Color(0xFF7CB342),
+      Color(0xFFC0A030),
+      Color(0xFFE09A2D),
+      Color(0xFFD84315),
+      Color(0xFF6A1B9A),
+      Color(0xFFFFD54F),
+    ],
+    tileTextColor: Color(0xFFFFFFFF),
+    tileStyle: TileStyle.dragon,
+    cornerRadius: 0.2,
+    soundPack: SoundPack.chime,
+    coinPrice: 1500,
+  );
+
   static const List<GameThemeConfig> all = [
     pastelGummy,
     frostedCrystal,
     woodenBlock,
     darkCasual,
     cozyCelShaded,
+    jadeDragon,
+    emberDragon,
+  ];
+
+  static List<GameThemeConfig> get premium => [
+    for (final t in all)
+      if (t.isPremium) t,
   ];
 
   static GameThemeConfig byId(String? id) =>
@@ -202,6 +283,7 @@ abstract final class ThemeRegistry {
     Set<String> adUnlocked = const {},
   }) {
     if (adUnlocked.contains(theme.id)) return true;
+    if (theme.isPremium) return false;
     return totalStars >= theme.unlockStars;
   }
 }

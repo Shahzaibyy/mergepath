@@ -55,7 +55,7 @@ void main() {
             id(Difficulty.medium, n): st,
           for (var n = 1; n <= 4; n++) id(Difficulty.hard, n): 3,
         },
-        tokens: 12,
+        coins: 340,
         lastDifficulty: Difficulty.medium,
         lastPlayedDay:
             '${now.year}-${now.month.toString().padLeft(2, '0')}-'

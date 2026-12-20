@@ -17,7 +17,10 @@ class ThemePickerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final selected = context.watch<SettingsCubit>().state.themeId;
+    // An unknown saved id (a removed theme) shows as the fallback skin.
+    final selected = ThemeRegistry.byId(
+      context.watch<SettingsCubit>().state.themeId,
+    ).id;
     final progress = context.watch<ProgressCubit>().state;
     final stars = progress.totalStars;
     // A messenger of its own: the unlock snackbar lives and dies with this
@@ -40,7 +43,7 @@ class ThemePickerScreen extends StatelessWidget {
                           unlocked: ThemeRegistry.isUnlocked(
                             theme,
                             totalStars: stars,
-                            adUnlocked: progress.adUnlockedThemes,
+                            adUnlocked: progress.unlockedThemes,
                           ),
                           stars: stars,
                         ),
@@ -98,6 +101,76 @@ class _ThemeCard extends StatelessWidget {
     );
   }
 
+  Future<void> _offerPurchase(BuildContext context) async {
+    final progress = context.read<ProgressCubit>();
+    final settings = context.read<SettingsCubit>();
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    final coins = progress.state.coins;
+    if (coins < theme.coinPrice) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'You need ${formatNumber(theme.coinPrice - coins)} more coins for '
+            '${theme.name}. Win levels, finish missions and rescues to earn '
+            'them!',
+          ),
+          persist: false,
+          duration: const Duration(seconds: 4),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final ok = await showGameModal<bool>(
+      context,
+      ModalCard(
+        title: 'Unlock Skin',
+        color: const Color(0xFFE0A93B),
+        icon: Icons.workspace_premium_rounded,
+        child: Builder(
+          builder: (context) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (final v in const [4, 32, 256])
+                    Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: MiniTile(value: v, size: 56, theme: theme),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                theme.name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 18,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ChunkyButton(
+                label: 'Buy ${formatNumber(theme.coinPrice)}',
+                icon: Icons.shopping_bag_rounded,
+                color: const Color(0xFF3CCB6E),
+                onPressed: () => Navigator.of(context).pop(true),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Not now'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    if (await progress.buyTheme(theme.id, theme.coinPrice)) {
+      await settings.selectTheme(theme.id);
+    }
+  }
+
   const _ThemeCard({
     required this.theme,
     required this.selected,
@@ -119,6 +192,8 @@ class _ThemeCard extends StatelessWidget {
         onTap: () {
           if (unlocked) {
             context.read<SettingsCubit>().selectTheme(theme.id);
+          } else if (theme.isPremium) {
+            _offerPurchase(context);
           } else {
             _offerAdUnlock(context);
           }
@@ -191,6 +266,20 @@ class _ThemeCard extends StatelessWidget {
                           fontWeight: FontWeight.w900,
                           color: theme.success,
                         ),
+                      )
+                    else if (!unlocked && theme.isPremium)
+                      Row(
+                        children: [
+                          const CoinIcon(size: 18),
+                          const SizedBox(width: 4),
+                          Text(
+                            formatNumber(theme.coinPrice),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              color: theme.warning,
+                            ),
+                          ),
+                        ],
                       )
                     else if (!unlocked)
                       Row(

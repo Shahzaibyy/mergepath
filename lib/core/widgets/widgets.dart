@@ -18,7 +18,6 @@ void _tick(BuildContext context) {
   }
 }
 
-/// "1 token", "3 tokens".
 /// Tile label: full digits up to 9999, then 16K, 64K ... 1M. Powers of two
 /// from 16384 up are exact multiples of 1024, so "K" here means 1024.
 String formatTileValue(int v) {
@@ -27,7 +26,8 @@ String formatTileValue(int v) {
   return '${v >> 20}M';
 }
 
-String tokensLabel(int n) => '$n Undo/Hint token${n == 1 ? '' : 's'}';
+/// "1 coin", "40 coins".
+String coinsLabel(int n) => '${formatNumber(n)} coin${n == 1 ? '' : 's'}';
 
 /// Theme gradient with a few floating confetti dots, as in the mockups.
 class GameBackground extends StatelessWidget {
@@ -100,7 +100,11 @@ class ChunkyButton extends StatefulWidget {
     this.textColor = Colors.white,
     this.vertical = false,
     this.glow = false,
+    this.leading,
   });
+
+  /// Drawn before the label instead of [icon], e.g. a coin.
+  final Widget? leading;
 
   /// Icon above a small label: fits three buttons in one row on a phone.
   final bool vertical;
@@ -159,7 +163,10 @@ class _ChunkyButtonState extends State<ChunkyButton> {
             mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (widget.icon != null) ...[
+              if (widget.leading != null) ...[
+                widget.leading!,
+                const SizedBox(width: 6),
+              ] else if (widget.icon != null) ...[
                 Icon(
                   widget.icon,
                   color: widget.textColor,
@@ -723,6 +730,92 @@ class StreakPips extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// An image from assets/images/, falling back to [fallback] text (an
+/// emoji) if the file can't be loaded, e.g. in widget tests.
+class GameImage extends StatelessWidget {
+  const GameImage(this.name, {super.key, this.size = 24, this.fallback = ''});
+  final String name;
+  final double size;
+  final String fallback;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/images/$name.png',
+    width: size,
+    height: size,
+    filterQuality: FilterQuality.medium,
+    errorBuilder: (_, _, _) => SizedBox.square(
+      dimension: size,
+      child: FittedBox(child: Text(fallback)),
+    ),
+  );
+}
+
+class CoinIcon extends StatelessWidget {
+  const CoinIcon({super.key, this.size = 22});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) =>
+      GameImage('coin', size: size, fallback: '🪙');
+}
+
+/// Wallet chip. The number rolls up or down when it changes, so every
+/// reward is something the player sees land.
+class CoinChip extends StatelessWidget {
+  const CoinChip({super.key, required this.coins, this.onTap});
+  final int coins;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    return Semantics(
+      label: 'Coins $coins',
+      button: onTap != null,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
+          decoration: BoxDecoration(
+            color: t.surface,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: const [
+              BoxShadow(color: Color(0x14000000), blurRadius: 6),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CoinIcon(size: 24),
+              const SizedBox(width: 6),
+              TweenAnimationBuilder<double>(
+                tween: Tween(end: coins.toDouble()),
+                duration: const Duration(milliseconds: 700),
+                curve: Curves.easeOutCubic,
+                builder: (_, v, _) => Text(
+                  formatNumber(v.round()),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    color: t.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              if (onTap != null) ...[
+                const SizedBox(width: 4),
+                Icon(Icons.add_circle_rounded, size: 18, color: t.success),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

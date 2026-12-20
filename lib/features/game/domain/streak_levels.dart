@@ -10,9 +10,6 @@ abstract final class StreakLevels {
   /// Consecutive wins that unlock the next streak level.
   static const winsNeeded = 5;
 
-  /// Tokens for clearing a streak level.
-  static const rewardTokens = 3;
-
   /// Mode of the [index]-th streak level (0-based: streak levels won so far).
   static GameMode modeFor(int index) =>
       index.isEven ? GameMode.timeAttack : GameMode.bigBlock;

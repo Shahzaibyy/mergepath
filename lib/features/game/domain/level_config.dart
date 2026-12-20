@@ -90,6 +90,11 @@ class LevelConfig {
   bool get hasMoveLimit => moveLimit > 0;
   bool get spawns => mode != GameMode.bigBlock;
 
+  /// Hammer and the Blast's shatter remove value from the board, which
+  /// would make a One Big Block board unwinnable (its tiles must sum to
+  /// the goal). There the Blast only merges.
+  bool get allowsRemoval => mode != GameMode.bigBlock;
+
   int get seed =>
       (difficulty.index + 1) * 100003 +
       number * 7919 +

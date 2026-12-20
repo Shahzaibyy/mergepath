@@ -36,6 +36,7 @@ enum DragCue {
 class TileComponent extends PositionComponent
     with
         DragCallbacks,
+        TapCallbacks,
         HasGameReference<MergePathGame>,
         ParentIsA<BoardComponent> {
   TileComponent({
@@ -228,6 +229,13 @@ class TileComponent extends PositionComponent
   double get _zoom => game.camera.viewfinder.zoom;
 
   @override
+  void onTapUp(TapUpEvent event) {
+    if (game.hammerArmed && game.inputEnabled && !dying) {
+      game.onTileTapped?.call(cell);
+    }
+  }
+
+  @override
   void onDragStart(DragStartEvent event) {
     super.onDragStart(event);
     beginDrag();
@@ -251,7 +259,12 @@ class TileComponent extends PositionComponent
   /// Picks the tile up. Returns false if input is blocked or another tile is
   /// already being dragged.
   bool beginDrag() {
-    if (!game.inputEnabled || dying || !parent.claimDrag(this)) return false;
+    if (!game.inputEnabled ||
+        game.hammerArmed ||
+        dying ||
+        !parent.claimDrag(this)) {
+      return false;
+    }
     _dragging = true;
     _drag.setZero();
     _grab.setFrom(position - home);

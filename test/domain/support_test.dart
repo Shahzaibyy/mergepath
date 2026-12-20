@@ -109,16 +109,15 @@ void main() {
 
   group('AssistPolicy', () {
     const p = AssistPolicy();
-    test('free uses, then tokens, then a rewarded ad', () {
+    test('free uses, then coins, then a rewarded ad', () {
+      expect(p.quoteUndo(usedThisLevel: 0, coins: 0).source, AssistSource.free);
       expect(
-        p.quoteUndo(usedThisLevel: 0, tokens: 0).source,
-        AssistSource.free,
+        p.quoteUndo(usedThisLevel: 3, coins: 20).source,
+        AssistSource.coins,
       );
-      expect(
-        p.quoteUndo(usedThisLevel: 3, tokens: 2).source,
-        AssistSource.token,
-      );
-      final ad = p.quoteHint(usedThisLevel: 99, tokens: 0);
+      // Short of the price: the ad.
+      expect(p.quoteUndo(usedThisLevel: 3, coins: 19).needsAd, isTrue);
+      final ad = p.quoteHint(usedThisLevel: 99, coins: 0);
       expect(ad.needsAd, isTrue);
       expect(ad.badge, contains('AD'));
     });

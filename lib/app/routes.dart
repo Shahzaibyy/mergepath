@@ -7,7 +7,9 @@ import '../features/home/splash_screen.dart';
 import '../features/leaderboard/leaderboard_screen.dart';
 import '../features/legal/privacy_policy_screen.dart';
 import '../features/levels/level_map_screen.dart';
+import '../features/rescue/rescue_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/shop/shop_screen.dart';
 import '../features/themes/theme_picker_screen.dart';
 
 abstract final class Routes {
@@ -19,6 +21,8 @@ abstract final class Routes {
   static const settings = '/settings';
   static const themes = '/themes';
   static const privacy = '/privacy';
+  static const rescue = '/rescue';
+  static const shop = '/shop';
 
   static Route<dynamic> generate(RouteSettings s) {
     final Widget page = switch (s.name) {
@@ -34,6 +38,8 @@ abstract final class Routes {
       settings => const SettingsScreen(),
       themes => const ThemePickerScreen(),
       privacy => const PrivacyPolicyScreen(),
+      rescue => const RescueScreen(),
+      shop => const ShopScreen(),
       _ => const HomeScreen(),
     };
     if (s.name == splash || s.name == home) {

@@ -1,0 +1,15 @@
+Art credits
+
+glossy_*.png  "Casual Mobile Icons & Candy UI - Free Starter Pack" v1.0.
+              CC0 1.0 (public domain). No attribution required.
+
+coin.png, coin_stack.png, apple.png, bread.png, carrot.png, cheese.png,
+chest_closed.png, star.png
+              "Cute Vector Icons & UI Lite (Free)" by E.S. Wave Group.
+              Licensed for use inside this game only. The art files may not
+              be redistributed, resold or used to train AI models.
+
+assets/characters/*.png, assets/world/*.png
+              Microsoft Fluent Emoji (3D), MIT License, Copyright (c)
+              Microsoft Corporation. Full text:
+              assets/characters/FLUENT_EMOJI_LICENSE.txt

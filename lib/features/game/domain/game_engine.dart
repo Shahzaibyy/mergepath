@@ -70,6 +70,13 @@ class GameEngine {
   /// Seconds added for each merge made at combo 2 or more in time attack.
   static const comboTimeBonusMs = 1000;
 
+  /// Charge that fills the Blast meter.
+  static const blastCapacity = 12;
+
+  /// Charge a merge adds: 1, then 2 and 3 as a combo builds, so streaks
+  /// fill the meter about twice as fast as single merges.
+  static int blastGainFor(int combo) => combo.clamp(1, 3);
+
   /// Creates the deterministic starting state for [level].
   GameState newGame(LevelConfig level) {
     final rng = SeededRandom(level.seed);
@@ -183,6 +190,7 @@ class GameEngine {
     var score = snap.score;
     var combo = 0;
     var gained = 0;
+    var charge = snap.blastCharge;
 
     if (target == null) {
       board = board.withTile(move.to, source);
@@ -191,6 +199,7 @@ class GameEngine {
       final merged = target.copyWith(value: target.value * 2);
       board = board.withTile(move.to, merged);
       combo = snap.combo + 1;
+      charge = (charge + blastGainFor(combo)).clamp(0, blastCapacity);
       gained = pointsFor(merged.value, combo, base: state.level.spawnBase);
       score += gained;
       events.add(
@@ -236,6 +245,7 @@ class GameEngine {
           rngState: rng.state,
           nextTileId: nextId,
           combo: combo,
+          blastCharge: charge,
         ),
         timeLeftMs: timeLeft,
       ),
@@ -264,18 +274,46 @@ class GameEngine {
     final pairs = quickMergePairs(snap.board);
     if (pairs.isEmpty) return const MoveRejected(MoveRejection.noPairs);
 
-    final anchor = _biggestTile(snap.board);
+    final (board, events, gained) = _mergePairs(
+      snap.board,
+      pairs,
+      state.level.spawnBase,
+    );
+    final score = snap.score + gained;
+
+    final next = _advance(
+      state,
+      snap,
+      BoardSnapshot(
+        board: board,
+        score: score,
+        moves: snap.moves + 1,
+        rngState: snap.rngState,
+        nextTileId: snap.nextTileId,
+        blastCharge: snap.blastCharge,
+      ),
+      timeLeftMs: state.timeLeftMs,
+    ).copyWith(quickMergesUsed: state.quickMergesUsed + 1);
+    return MoveAccepted(next, events, scoreGained: gained);
+  }
+
+  /// Merges [pairs] (in place), each landing on the tile closer to the
+  /// board's biggest tile, ordered outwards from it so the animation reads
+  /// as a wave. Each merge scores at the base rate.
+  (Board, List<BoardEvent>, int) _mergePairs(
+    Board start,
+    List<(Position, Position)> pairs,
+    int spawnBase,
+  ) {
+    final anchor = _biggestTile(start);
     int dist(Position p) =>
         (p.row - anchor.row).abs() + (p.col - anchor.col).abs();
-    // Ripple outwards from the anchor, so the animation reads as a wave.
     pairs.sort((a, b) {
       final da = dist(a.$1) + dist(a.$2);
       final db = dist(b.$1) + dist(b.$2);
       return da != db ? da.compareTo(db) : _cmp(a.$1, b.$1);
     });
-
-    var board = snap.board;
-    var score = snap.score;
+    var board = start;
     var gained = 0;
     final events = <BoardEvent>[];
     for (final (a, b) in pairs) {
@@ -286,9 +324,8 @@ class GameEngine {
       final survivor = board.tileAt(keep)!;
       final consumed = board.tileAt(drop)!;
       final merged = survivor.copyWith(value: survivor.value * 2);
-      final points = pointsFor(merged.value, 1, base: state.level.spawnBase);
+      final points = pointsFor(merged.value, 1, base: spawnBase);
       board = board.withTile(drop, null).withTile(keep, merged);
-      score += points;
       gained += points;
       events.add(
         TilesMerged(
@@ -301,20 +338,84 @@ class GameEngine {
         ),
       );
     }
+    return (board, events, gained);
+  }
 
+  /// The Blast: fired when the meter is full. Merges every matching pair
+  /// (like Quick Merge), then shatters every tile of the smallest value
+  /// left, clearing room. One Big Block only merges (see
+  /// [LevelConfig.allowsRemoval]). One move and one undo snapshot; empties
+  /// the meter; never spawns.
+  MoveResult blast(GameState state) {
+    if (state.status != GameStatus.playing) {
+      return const MoveRejected(MoveRejection.gameOver);
+    }
+    final snap = state.current;
+    if (snap.blastCharge < blastCapacity) {
+      return const MoveRejected(MoveRejection.blastNotReady);
+    }
+    var (board, events, gained) = _mergePairs(
+      snap.board,
+      quickMergePairs(snap.board),
+      state.level.spawnBase,
+    );
+    if (state.level.allowsRemoval && !isWon(board, state.level)) {
+      final values = [for (final (_, t) in board.tiles) t.value];
+      if (values.isNotEmpty) {
+        final low = values.reduce((a, b) => a < b ? a : b);
+        // Only shatter when something bigger survives.
+        if (values.any((v) => v > low)) {
+          for (final (p, t) in board.tiles.toList()) {
+            if (t.value != low) continue;
+            board = board.withTile(p, null);
+            events.add(TileRemoved(tileId: t.id, at: p));
+          }
+        }
+      }
+    }
+    if (events.isEmpty) return const MoveRejected(MoveRejection.noPairs);
     final next = _advance(
       state,
       snap,
       BoardSnapshot(
         board: board,
-        score: score,
+        score: snap.score + gained,
         moves: snap.moves + 1,
         rngState: snap.rngState,
         nextTileId: snap.nextTileId,
       ),
       timeLeftMs: state.timeLeftMs,
-    ).copyWith(quickMergesUsed: state.quickMergesUsed + 1);
+    );
     return MoveAccepted(next, events, scoreGained: gained);
+  }
+
+  /// The Hammer: smashes the tile at [at]. Not a move (the move count and
+  /// spawns are untouched) but it pushes an undo snapshot.
+  MoveResult smash(GameState state, Position at) {
+    if (state.status != GameStatus.playing) {
+      return const MoveRejected(MoveRejection.gameOver);
+    }
+    final snap = state.current;
+    final tile = snap.board.contains(at) ? snap.board.tileAt(at) : null;
+    if (!state.level.allowsRemoval ||
+        tile == null ||
+        snap.board.tiles.length <= 1) {
+      return const MoveRejected(MoveRejection.cannotSmash);
+    }
+    final next = _advance(
+      state,
+      snap,
+      BoardSnapshot(
+        board: snap.board.withTile(at, null),
+        score: snap.score,
+        moves: snap.moves,
+        rngState: snap.rngState,
+        nextTileId: snap.nextTileId,
+        blastCharge: snap.blastCharge,
+      ),
+      timeLeftMs: state.timeLeftMs,
+    );
+    return MoveAccepted(next, [TileRemoved(tileId: tile.id, at: at)]);
   }
 
   /// Number of pairs [quickMerge] would merge right now.

@@ -15,6 +15,7 @@ class BoardSnapshot {
     required this.rngState,
     required this.nextTileId,
     this.combo = 0,
+    this.blastCharge = 0,
   });
 
   final Board board;
@@ -26,6 +27,10 @@ class BoardSnapshot {
   /// Merges in a row without a slide in between (0 after a slide).
   final int combo;
 
+  /// Blast meter charge (see [GameEngine.blastCapacity]). Part of the
+  /// snapshot, so undoing a merge also takes back the charge it gave.
+  final int blastCharge;
+
   Map<String, dynamic> toJson() => {
     'board': board.toJson(),
     'score': score,
@@ -33,6 +38,7 @@ class BoardSnapshot {
     'rng': rngState,
     'nextId': nextTileId,
     'combo': combo,
+    'blast': blastCharge,
   };
 
   static BoardSnapshot fromJson(Map<String, dynamic> json) => BoardSnapshot(
@@ -42,6 +48,7 @@ class BoardSnapshot {
     rngState: json['rng'] as int,
     nextTileId: json['nextId'] as int,
     combo: json['combo'] as int? ?? 0,
+    blastCharge: json['blast'] as int? ?? 0,
   );
 }
 
@@ -87,6 +94,7 @@ class GameState {
   int get score => current.score;
   int get moves => current.moves;
   int get combo => current.combo;
+  int get blastCharge => current.blastCharge;
   bool get canUndo => history.isNotEmpty;
 
   int get quickMergesLeft =>

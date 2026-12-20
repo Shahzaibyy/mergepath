@@ -30,17 +30,17 @@ class HowToPlayDialog extends StatelessWidget {
             index: 2,
             title: 'Reach the Goal',
             body:
-                'Each level has a goal tile, and every level doubles it. '
-                'Win 5 in a row to unlock a Streak Level!',
+                'Each level has a goal tile. Wins pay coins: spend them to '
+                'rescue animals and villagers in the Rescue Adventure!',
             demo: [32, 64],
           ),
           const _Step(
             index: 3,
             title: 'Stuck? Get Help',
             body:
-                'Undo or Hint: 3 free per level, then tokens, then a short ad. '
-                'Quick Merge merges every matching pair at once. '
-                'Merge twice in a row for combo points!',
+                'Merges charge the Blast: when full, tap it to burst the '
+                'board. Hammer smashes a tile. Undo and Hint: 3 free per '
+                'level, then coins or a short ad.',
             icon: Icons.lightbulb_rounded,
           ),
           const SizedBox(height: 16),

@@ -7,6 +7,7 @@ import '../../app/routes.dart';
 import '../../core/ads/banner_slot.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/widgets.dart';
+import '../economy/daily_dialogs.dart';
 import '../game/domain/domain.dart';
 import '../levels/progress_cubit.dart';
 import '../levels/progress_repository.dart';
@@ -36,15 +37,10 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       final bonus = await progress.checkInToday();
       if (bonus > 0 && mounted) {
-        final streak = progress.state.dayStreak;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              streak > 1
-                  ? '🔥 $streak-day streak! +${tokensLabel(bonus)}'
-                  : 'Daily bonus: +${tokensLabel(bonus)}. Come back tomorrow!',
-            ),
-          ),
+        await showDailyReward(
+          context,
+          dayStreak: progress.state.dayStreak,
+          coins: bonus,
         );
       }
     });
@@ -73,12 +69,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             alignment: Alignment.centerLeft,
                             child: Row(
                               children: [
-                                StatChip(
-                                  label: 'Best',
-                                  value: formatNumber(
-                                    progress.bestScoreOverall,
-                                  ),
-                                  icon: Icons.star_rounded,
+                                CoinChip(
+                                  coins: progress.coins,
+                                  onTap: () =>
+                                      Navigator.pushNamed(context, Routes.shop),
                                 ),
                                 const SizedBox(width: 8),
                                 StatChip(
@@ -142,6 +136,48 @@ class _HomeScreenState extends State<HomeScreen> {
                         arguments: d,
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _HomeTile(
+                            label: 'Rescue',
+                            emoji: '🏡',
+                            image: 'glossy_treasure_chest',
+                            color: t.info,
+                            dot: progress.rescueReady,
+                            onTap: () =>
+                                Navigator.pushNamed(context, Routes.rescue),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _HomeTile(
+                            label: 'Shop',
+                            image: 'glossy_shop_cart',
+                            emoji: '🛒',
+                            color: t.danger,
+                            onTap: () =>
+                                Navigator.pushNamed(context, Routes.shop),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _HomeTile(
+                            label: 'Missions',
+                            emoji: '🎯',
+                            color: t.warning,
+                            dot:
+                                context
+                                    .read<ProgressCubit>()
+                                    .missionsToday
+                                    .claimable >
+                                0,
+                            onTap: () => showMissions(context),
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 8),
                     Text(
                       progress.streakUnlocked
@@ -157,7 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const Spacer(),
                     Text(
-                      '🪙 ${tokensLabel(progress.tokens)}'
+                      'Best ${formatNumber(progress.bestScoreOverall)}'
                       '${progress.dayStreak > 1 ? '  •  Daily 🔥${progress.dayStreak}' : ''}',
                       style: TextStyle(
                         color: t.textSecondary,
@@ -172,6 +208,92 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             },
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Square shortcut under Play, with a red dot when something is waiting.
+class _HomeTile extends StatelessWidget {
+  const _HomeTile({
+    required this.label,
+    required this.emoji,
+    required this.color,
+    required this.onTap,
+    this.image,
+    this.dot = false,
+  });
+  final String label;
+  final String emoji;
+  final String? image;
+  final Color color;
+  final bool dot;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              height: 76,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: color.withValues(alpha: 0.5),
+                  width: 2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.25),
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (image != null)
+                    GameImage(image!, size: 36, fallback: emoji)
+                  else
+                    Text(emoji, style: const TextStyle(fontSize: 28)),
+                  const SizedBox(height: 2),
+                  Text(
+                    label.toUpperCase(),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                      color: t.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (dot)
+              Positioned(
+                right: -4,
+                top: -4,
+                child: Container(
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    color: t.danger,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

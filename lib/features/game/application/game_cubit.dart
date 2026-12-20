@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/ads/ad_service.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptics_service.dart';
+import '../../economy/economy.dart';
 import '../../leaderboard/data/score_repository.dart';
 import '../../levels/progress_cubit.dart';
 import '../data/game_session_repository.dart';
@@ -24,9 +25,13 @@ class AnimateEvents extends BoardCommand {
     this.scoreGained = 0,
     this.combo = 0,
     this.quickMerge = false,
+    this.blast = false,
     this.timeBonusMs = 0,
   });
   final List<BoardEvent> events;
+
+  /// The Blast: merges ripple out, then the smallest tiles shatter.
+  final bool blast;
 
   /// Points earned, shown as floating "+N" where merges land.
   final int scoreGained;
@@ -45,6 +50,12 @@ class AnimateEvents extends BoardCommand {
 class SyncBoard extends BoardCommand {
   const SyncBoard(this.board);
   final Board board;
+}
+
+/// The level is won: the tiles at [burst] explode one by one into coins.
+class CelebrateWin extends BoardCommand {
+  const CelebrateWin(this.burst);
+  final List<Position> burst;
 }
 
 class RejectMove extends BoardCommand {
@@ -75,14 +86,24 @@ class ShowHint extends BoardCommand {
 class LevelResult {
   const LevelResult({
     required this.stars,
-    required this.tokensEarned,
+    required this.coinsEarned,
     required this.rank,
     required this.best,
+    this.burstCoins = 0,
+    this.doubled = false,
     this.winStreak = 0,
     this.streakLost = 0,
   });
   final int stars;
-  final int tokensEarned;
+
+  /// Coins this win paid (including [burstCoins], before any doubling).
+  final int coinsEarned;
+
+  /// Part of [coinsEarned] from leftover tiles bursting.
+  final int burstCoins;
+
+  /// The player watched an ad to double [coinsEarned].
+  final bool doubled;
   final int? rank;
   final int best;
 
@@ -91,6 +112,17 @@ class LevelResult {
 
   /// Streak this loss broke (0 if none). Undo / Continue gives it back.
   final int streakLost;
+
+  LevelResult copyWith({bool? doubled}) => LevelResult(
+    stars: stars,
+    coinsEarned: coinsEarned,
+    rank: rank,
+    best: best,
+    burstCoins: burstCoins,
+    doubled: doubled ?? this.doubled,
+    winStreak: winStreak,
+    streakLost: streakLost,
+  );
 }
 
 class GameViewState {
@@ -102,6 +134,7 @@ class GameViewState {
     this.continueQuote = const AssistQuote.ad(),
     this.quickMergePairs = 0,
     this.paused = false,
+    this.hammerArmed = false,
     this.result,
   });
 
@@ -116,7 +149,21 @@ class GameViewState {
   final int quickMergePairs;
   final int best;
   final bool paused;
+
+  /// The Hammer is raised: the next tile tapped is smashed.
+  final bool hammerArmed;
   final LevelResult? result;
+
+  bool get blastReady =>
+      game.status == GameStatus.playing &&
+      game.blastCharge >= GameEngine.blastCapacity;
+
+  /// Time Attack waits for the first move before the clock runs.
+  bool get clockWaiting =>
+      game.level.hasClock &&
+      game.moves == 0 &&
+      game.continues == 0 &&
+      game.status == GameStatus.playing;
 
   bool get canQuickMerge =>
       game.status == GameStatus.playing &&
@@ -138,6 +185,7 @@ class GameViewState {
     int? quickMergePairs,
     int? best,
     bool? paused,
+    bool? hammerArmed,
     LevelResult? result,
     bool clearResult = false,
   }) => GameViewState(
@@ -148,6 +196,7 @@ class GameViewState {
     quickMergePairs: quickMergePairs ?? this.quickMergePairs,
     best: best ?? this.best,
     paused: paused ?? this.paused,
+    hammerArmed: hammerArmed ?? this.hammerArmed,
     result: clearResult ? null : (result ?? this.result),
   );
 }
@@ -213,7 +262,7 @@ class GameCubit extends Cubit<GameViewState> {
       best: best,
       // A restored lost attempt opens on its game-over card again.
       result: game.status == GameStatus.lost
-          ? LevelResult(stars: 0, tokensEarned: 0, rank: null, best: best)
+          ? LevelResult(stars: 0, coinsEarned: 0, rank: null, best: best)
           : null,
     );
   }
@@ -227,27 +276,34 @@ class GameCubit extends Cubit<GameViewState> {
   void attach() {
     _emitQuotes();
     _send(SyncBoard(state.game.board));
-    if (state.game.level.hasClock) _startClock();
+    // A fresh Time Attack waits for the first move; a resumed one runs.
+    if (state.game.level.hasClock && !state.clockWaiting) _startClock();
+  }
+
+  /// Starts the Time Attack clock on the first action that changes the
+  /// board.
+  void _clockOnFirstMove() {
+    if (state.game.level.hasClock && _ticker == null) _startClock();
   }
 
   void _emitQuotes([GameState? g]) {
     if (isClosed) return;
     final game = g ?? state.game;
     if (game.level.hasClock) clock.value = game.timeLeftMs ?? 0;
-    final tokens = progress.state.tokens;
+    final coins = progress.state.coins;
     emit(
       state.copyWith(
         game: game,
         undoQuote: policy.quoteUndo(
           usedThisLevel: game.undosUsed,
-          tokens: tokens,
+          coins: coins,
         ),
         hintQuote: policy.quoteHint(
           usedThisLevel: game.hintsUsed,
-          tokens: tokens,
+          coins: coins,
         ),
-        continueQuote: tokens > 0
-            ? AssistQuote.token(tokens)
+        continueQuote: coins >= Economy.continueCost
+            ? const AssistQuote.coins(Economy.continueCost)
             : const AssistQuote.ad(),
         quickMergePairs: game.status == GameStatus.playing
             ? engine.quickMergeCount(game.board)
@@ -271,6 +327,7 @@ class GameCubit extends Cubit<GameViewState> {
 
   void _startClock() {
     _ticker?.cancel();
+    _lastSecond = -1;
     _watch
       ..reset()
       ..start();
@@ -323,6 +380,8 @@ class GameCubit extends Cubit<GameViewState> {
         :final combo,
         :final timeBonusMs,
       ):
+        _clockOnFirstMove();
+        if (combo >= 2) unawaited(progress.noteCombo(combo));
         _send(
           AnimateEvents(
             events,
@@ -353,6 +412,7 @@ class GameCubit extends Cubit<GameViewState> {
         unawaited(haptics.play(HapticCue.invalid));
         return AssistOutcome.nothing;
       case MoveAccepted(state: final next, :final events, :final scoreGained):
+        _clockOnFirstMove();
         _send(
           AnimateEvents(events, scoreGained: scoreGained, quickMerge: true),
         );
@@ -360,6 +420,113 @@ class GameCubit extends Cubit<GameViewState> {
         _emitQuotes(next);
         await _afterMove(next);
         return AssistOutcome.done;
+    }
+  }
+
+  /// Fires the full Blast meter: every pair merges, the smallest tiles
+  /// shatter.
+  Future<AssistOutcome> blast() async {
+    if (isClosed || state.paused || _busy || !state.blastReady) {
+      return AssistOutcome.nothing;
+    }
+    final r = engine.blast(_game);
+    switch (r) {
+      case MoveRejected():
+        audio.play(Sfx.invalid);
+        unawaited(haptics.play(HapticCue.invalid));
+        return AssistOutcome.nothing;
+      case MoveAccepted(state: final next, :final events, :final scoreGained):
+        _clockOnFirstMove();
+        _send(
+          AnimateEvents(
+            events,
+            scoreGained: scoreGained,
+            quickMerge: true,
+            blast: true,
+          ),
+        );
+        audio.play(Sfx.win);
+        unawaited(haptics.play(HapticCue.win));
+        unawaited(progress.noteBlast());
+        _emitQuotes(next);
+        await _afterMove(next);
+        return AssistOutcome.done;
+    }
+  }
+
+  /// Raises the Hammer. With no hammer and too few coins it offers a
+  /// rewarded ad for a free one first.
+  Future<AssistOutcome> armHammer() async {
+    if (isClosed || _busy || state.game.status != GameStatus.playing) {
+      return AssistOutcome.nothing;
+    }
+    if (!state.game.level.allowsRemoval || state.game.board.tiles.length < 2) {
+      return AssistOutcome.nothing;
+    }
+    if (state.hammerArmed) {
+      emit(state.copyWith(hammerArmed: false));
+      return AssistOutcome.done;
+    }
+    if (!progress.canUseHammer) {
+      _busy = true;
+      try {
+        final paid = await _watchAd();
+        if (paid != AssistOutcome.done) return paid;
+        await progress.addHammers(1);
+      } finally {
+        _busy = false;
+      }
+    }
+    if (isClosed) return AssistOutcome.nothing;
+    emit(state.copyWith(hammerArmed: true));
+    audio.play(Sfx.tap);
+    return AssistOutcome.done;
+  }
+
+  void cancelHammer() {
+    if (!isClosed && state.hammerArmed) {
+      emit(state.copyWith(hammerArmed: false));
+    }
+  }
+
+  /// Smashes the tile at [at] with the raised Hammer.
+  Future<void> smashAt(Position at) async {
+    if (isClosed || !state.hammerArmed || _busy || state.paused) return;
+    final r = engine.smash(_game, at);
+    if (r is! MoveAccepted) {
+      audio.play(Sfx.invalid);
+      return;
+    }
+    if (!await progress.consumeHammer()) {
+      cancelHammer();
+      return;
+    }
+    if (isClosed) return;
+    emit(state.copyWith(hammerArmed: false));
+    _send(AnimateEvents(r.events, quickMerge: true));
+    audio.play(Sfx.undo);
+    unawaited(haptics.play(HapticCue.win));
+    _emitQuotes(r.state);
+    await _afterMove(r.state);
+  }
+
+  /// Doubles the coins of the win on screen for a rewarded ad, once.
+  Future<AssistOutcome> doubleCoins() async {
+    final res = state.result;
+    if (res == null || res.doubled || res.coinsEarned <= 0 || _busy) {
+      return AssistOutcome.nothing;
+    }
+    _busy = true;
+    try {
+      final paid = await _watchAd();
+      if (paid != AssistOutcome.done) return paid;
+      await progress.addCoins(res.coinsEarned);
+      if (!isClosed && state.result != null) {
+        emit(state.copyWith(result: res.copyWith(doubled: true)));
+      }
+      return AssistOutcome.done;
+    } finally {
+      _busy = false;
     }
   }
 
@@ -396,20 +563,35 @@ class GameCubit extends Cubit<GameViewState> {
           moves: game.moves,
           par: LevelCatalog.parFor(game.level),
         );
-        final earned = await progress.recordWin(
+        // Every tile except the winning one bursts into a coin.
+        final top = game.board.maxValue;
+        var keptTop = false;
+        final burst = <Position>[];
+        for (final (p, t) in game.board.tiles) {
+          if (t.value == top && !keptTop) {
+            keptTop = true;
+            continue;
+          }
+          burst.add(p);
+        }
+        final reward = await progress.recordWin(
           game.level,
           stars: stars,
           score: game.score,
+          burstCoins: burst.length,
         );
         final rank = await _recordScore(game, won: true);
         if (isClosed) return;
+        _send(CelebrateWin(burst.take(Economy.burstCoinCap).toList()));
         audio.play(Sfx.win);
         unawaited(haptics.play(HapticCue.win));
         emit(
           state.copyWith(
+            hammerArmed: false,
             result: LevelResult(
               stars: stars,
-              tokensEarned: earned,
+              coinsEarned: reward.coins,
+              burstCoins: reward.burstCoins,
               rank: rank,
               best: scores.best(game.level.difficulty),
               winStreak: progress.state.winStreak,
@@ -427,9 +609,10 @@ class GameCubit extends Cubit<GameViewState> {
         unawaited(haptics.play(HapticCue.lose));
         emit(
           state.copyWith(
+            hammerArmed: false,
             result: LevelResult(
               stars: 0,
-              tokensEarned: 0,
+              coinsEarned: 0,
               rank: rank,
               best: scores.best(game.level.difficulty),
               winStreak: progress.state.winStreak,
@@ -463,8 +646,10 @@ class GameCubit extends Cubit<GameViewState> {
     switch (quote.source) {
       case AssistSource.free:
         return AssistOutcome.done;
-      case AssistSource.token:
-        return await progress.spendToken() ? AssistOutcome.done : _watchAd();
+      case AssistSource.coins:
+        return await progress.spendCoins(quote.remaining)
+            ? AssistOutcome.done
+            : _watchAd();
       case AssistSource.ad:
         return _watchAd();
     }
@@ -577,11 +762,13 @@ class GameCubit extends Cubit<GameViewState> {
     await sessions.clear(state.game.level);
     if (isClosed) return;
     final g = engine.newGame(state.game.level);
-    emit(state.copyWith(paused: false, clearResult: true));
+    emit(state.copyWith(paused: false, hammerArmed: false, clearResult: true));
     _emitQuotes(g);
     _send(SyncBoard(g.board));
     _lastSecond = -1;
-    if (g.level.hasClock) _startClock();
+    // The clock waits for the first move again.
+    _ticker?.cancel();
+    _ticker = null;
   }
 
   void setPaused(bool paused) {

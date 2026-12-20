@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:merge_path/app/app_services.dart';
 import 'package:merge_path/core/ads/ad_service.dart';
 import 'package:merge_path/core/services/audio_service.dart';
+import 'package:merge_path/features/economy/economy.dart';
 import 'package:merge_path/features/game/application/game_cubit.dart';
 import 'package:merge_path/features/game/domain/domain.dart';
 import 'package:merge_path/features/levels/progress_cubit.dart';
@@ -89,13 +90,13 @@ void main() {
     expect(await c.undo(), AssistOutcome.adUnavailable);
     expect(c.state.game.moves, moves);
 
-    // Tokens are spent before ads.
-    await services.progress.save(progress.state.copyWith(tokens: 1));
+    // Coins are spent before ads.
+    await services.progress.save(progress.state.copyWith(coins: 25));
     progress = ProgressCubit(services.progress);
     final c2 = build(LevelCatalog.level(Difficulty.hard, 1));
-    expect(c2.state.undoQuote.source, AssistSource.token);
+    expect(c2.state.undoQuote.source, AssistSource.coins);
     expect(await c2.undo(), AssistOutcome.done);
-    expect(progress.state.tokens, 0);
+    expect(progress.state.coins, 5);
     await c.close();
     await c2.close();
   });
@@ -103,17 +104,17 @@ void main() {
   test(
     'daily check-in builds a streak and resets after a missed day',
     () async {
-      expect(await progress.checkInToday(DateTime(2026, 3, 1, 9)), 1);
+      expect(await progress.checkInToday(DateTime(2026, 3, 1, 9)), 20);
       expect(await progress.checkInToday(DateTime(2026, 3, 1, 22)), 0);
-      expect(await progress.checkInToday(DateTime(2026, 3, 2, 8)), 2);
+      expect(await progress.checkInToday(DateTime(2026, 3, 2, 8)), 30);
       expect(progress.state.dayStreak, 2);
-      expect(await progress.checkInToday(DateTime(2026, 3, 4, 8)), 1);
+      expect(await progress.checkInToday(DateTime(2026, 3, 4, 8)), 20);
       expect(progress.state.dayStreak, 1);
-      expect(progress.state.tokens, 4);
+      expect(progress.state.coins, 70);
     },
   );
 
-  test('winning records stars, tokens and a local score', () async {
+  test('winning records stars, coins and a local score', () async {
     final level = LevelCatalog.level(Difficulty.easy, 1);
     final c = build(level);
     const solver = HintSolver();
@@ -127,7 +128,11 @@ void main() {
     );
     expect(c.state.result!.stars, stars);
     expect(progress.state.starsFor(level), stars);
-    expect(progress.state.tokens, stars);
+    // First clear: 20 + 10 per star, plus one coin per leftover tile.
+    final r = c.state.result!;
+    expect(r.coinsEarned, 20 + 10 * stars + r.burstCoins);
+    expect(progress.state.coins, r.coinsEarned);
+    expect(c.state.game.board.tiles.length - 1, r.burstCoins);
     expect(services.scores.top(Difficulty.easy), hasLength(1));
     // Next level unlocked, session cleared.
     expect(
@@ -274,7 +279,8 @@ void main() {
           stars: 3,
           score: 100,
         );
-        expect(earned, StreakLevels.rewardTokens);
+        expect(earned.coins, Economy.streakWinCoins);
+        expect(progress.state.coins, Economy.streakWinCoins);
         expect(progress.state.winStreak, 0);
         expect(progress.state.streakLevelsWon, 1);
         expect(progress.state.nextStreakMode, GameMode.bigBlock);
@@ -291,6 +297,8 @@ void main() {
       });
       expect(p.winStreak, 0);
       expect(p.streakLevelsWon, 0);
+      // Old Undo/Hint tokens become coins.
+      expect(p.coins, 2 * Economy.coinsPerOldToken);
       expect(p.starsFor(LevelCatalog.level(Difficulty.easy, 1)), 3);
       expect(p.lastDifficulty, Difficulty.hard);
     });

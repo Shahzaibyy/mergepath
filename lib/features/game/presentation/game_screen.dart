@@ -11,7 +11,9 @@ import '../../../app/routes.dart';
 import '../../../core/services/haptics_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../economy/economy.dart';
 import '../../levels/progress_cubit.dart';
+import '../../levels/progress_repository.dart';
 import '../../settings/application/settings_cubit.dart';
 import '../../settings/data/settings_repository.dart';
 import '../application/game_cubit.dart';
@@ -63,6 +65,7 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
     onMoveRequested: _cubit.move,
     onReady: _cubit.attach,
     onMergeLanded: _cubit.mergeLanded,
+    onTileTapped: _cubit.smashAt,
     onDragCue: (cue) => _cubit.dragCue(switch (cue) {
       DragCue.pickUp => HapticCue.pickUp,
       DragCue.armed => HapticCue.armed,
@@ -117,6 +120,15 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
     if (mounted) showAssistOutcome(context, r, what: 'quick merge');
   }
 
+  Future<void> _onHammer() async {
+    final r = await _cubit.armHammer();
+    if (mounted) showAssistOutcome(context, r, what: 'hammer');
+  }
+
+  Future<void> _onBlast() async {
+    await _cubit.blast();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = GameThemeScope.of(context);
@@ -128,8 +140,12 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
               _game.theme = context.read<SettingsCubit>().theme,
         ),
         BlocListener<GameCubit, GameViewState>(
-          listenWhen: (a, b) => a.paused != b.paused || a.result != b.result,
+          listenWhen: (a, b) =>
+              a.paused != b.paused ||
+              a.result != b.result ||
+              a.hammerArmed != b.hammerArmed,
           listener: (context, s) {
+            _game.hammerArmed = s.hammerArmed;
             final blocked = s.paused || s.result != null;
             _game.inputEnabled = !blocked;
             if (s.paused) {
@@ -187,7 +203,7 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                             child: LayoutBuilder(
                               builder: (context, box) {
                                 const chipsH = 48.0;
-                                const hintH = 30.0;
+                                const hintH = 66.0;
                                 final side = math.max(
                                   0.0,
                                   math.min(
@@ -211,10 +227,21 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                                             const SizedBox(width: 8),
                                             _ComboChip(combo: g.combo),
                                             const Spacer(),
-                                            if (g.movesLeft != null)
-                                              _MovesLeftChip(left: g.movesLeft!)
-                                            else
-                                              _DifficultyPill(level: g.level),
+                                            if (g.movesLeft != null) ...[
+                                              _MovesLeftChip(
+                                                left: g.movesLeft!,
+                                              ),
+                                              const SizedBox(width: 8),
+                                            ],
+                                            BlocSelector<
+                                              ProgressCubit,
+                                              PlayerProgress,
+                                              int
+                                            >(
+                                              selector: (p) => p.coins,
+                                              builder: (_, coins) =>
+                                                  CoinChip(coins: coins),
+                                            ),
                                           ],
                                         ),
                                       ),
@@ -225,24 +252,35 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                                     ),
                                     SizedBox(
                                       height: hintH,
-                                      child: Align(
-                                        alignment: Alignment.bottomCenter,
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            switch (g.level.mode) {
-                                              GameMode.bigBlock => 'Merge everything into one block',
-                                              GameMode.timeAttack =>
-                                                'Reach ${formatTileValue(g.level.goal)} before time runs out',
-                                              GameMode.classic => 'Drag a tile onto a matching neighbour',
-                                            },
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                              color: t.textSecondary,
-                                              fontWeight: FontWeight.w600,
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: [
+                                          SizedBox(
+                                            height: 20,
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                _statusLine(s),
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  color:
+                                                      s.hammerArmed ||
+                                                          s.clockWaiting
+                                                      ? t.danger
+                                                      : t.textSecondary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
                                             ),
                                           ),
-                                        ),
+                                          const SizedBox(height: 4),
+                                          BlastMeter(
+                                            charge: g.blastCharge,
+                                            ready: s.blastReady,
+                                            onBlast: _onBlast,
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],
@@ -264,7 +302,7 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                                   onPressed: g.canUndo ? _onUndo : null,
                                 ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 8),
                               Expanded(
                                 child: Tooltip(
                                   message:
@@ -288,7 +326,42 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child:
+                                    BlocSelector<
+                                      ProgressCubit,
+                                      PlayerProgress,
+                                      (int, int)
+                                    >(
+                                      selector: (p) => (p.hammers, p.coins),
+                                      builder: (_, w) => ChunkyButton(
+                                        label: s.hammerArmed
+                                            ? 'Cancel'
+                                            : 'Hammer',
+                                        icon: s.hammerArmed
+                                            ? Icons.close_rounded
+                                            : Icons.gavel_rounded,
+                                        color: s.hammerArmed
+                                            ? t.textSecondary
+                                            : const Color(0xFF8E5CF7),
+                                        badge: s.hammerArmed
+                                            ? null
+                                            : w.$1 > 0
+                                            ? 'x${w.$1}'
+                                            : w.$2 >= Economy.hammerCost
+                                            ? '${Economy.hammerCost} 🪙'
+                                            : '▶ AD',
+                                        vertical: true,
+                                        onPressed:
+                                            g.status == GameStatus.playing &&
+                                                g.level.allowsRemoval
+                                            ? _onHammer
+                                            : null,
+                                      ),
+                                    ),
+                              ),
+                              const SizedBox(width: 8),
                               Expanded(
                                 child: ChunkyButton(
                                   label: 'Hint',
@@ -354,6 +427,160 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
   }
 }
 
+/// One line under the board: what to do right now.
+String _statusLine(GameViewState s) {
+  final g = s.game;
+  if (s.hammerArmed) return 'Tap any tile to smash it';
+  if (s.clockWaiting) return 'Make your first move to start the clock';
+  if (s.blastReady) return 'Blast is ready! Tap it to burst the board';
+  return switch (g.level.mode) {
+    GameMode.bigBlock => 'Merge everything into one block',
+    GameMode.timeAttack =>
+      'Reach ${formatTileValue(g.level.goal)} before time runs out',
+    GameMode.classic => 'Merges and combos charge the Blast',
+  };
+}
+
+/// The Blast meter: merges fill it (combos faster). Full, it turns into a
+/// glowing button that merges every pair and shatters the smallest tiles.
+class BlastMeter extends StatefulWidget {
+  const BlastMeter({
+    super.key,
+    required this.charge,
+    required this.ready,
+    required this.onBlast,
+  });
+  final int charge;
+  final bool ready;
+  final VoidCallback onBlast;
+
+  @override
+  State<BlastMeter> createState() => _BlastMeterState();
+}
+
+class _BlastMeterState extends State<BlastMeter>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void didUpdateWidget(BlastMeter old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  void _sync() {
+    final animate = widget.ready && !MediaQuery.disableAnimationsOf(context);
+    if (animate && !_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    } else if (!animate && _pulse.isAnimating) {
+      _pulse
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    const cap = GameEngine.blastCapacity;
+    final f = (widget.charge / cap).clamp(0.0, 1.0);
+    const hot = Color(0xFFFF7A1A);
+    return Semantics(
+      button: widget.ready,
+      label: widget.ready ? 'Blast ready' : 'Blast ${widget.charge} of $cap',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: widget.ready ? widget.onBlast : null,
+        child: AnimatedBuilder(
+          animation: _pulse,
+          builder: (context, child) {
+            final glow = widget.ready ? 0.35 + 0.45 * _pulse.value : 0.0;
+            return Transform.scale(
+              scale: widget.ready ? 1 + 0.03 * _pulse.value : 1,
+              child: Container(
+                height: 34,
+                decoration: BoxDecoration(
+                  color: t.slotColor,
+                  borderRadius: BorderRadius.circular(17),
+                  boxShadow: [
+                    if (widget.ready)
+                      BoxShadow(
+                        color: hot.withValues(alpha: glow),
+                        blurRadius: 18,
+                        spreadRadius: 1,
+                      ),
+                  ],
+                ),
+                child: child,
+              ),
+            );
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(17),
+            child: Stack(
+              children: [
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: f),
+                  duration: const Duration(milliseconds: 380),
+                  curve: Curves.easeOutBack,
+                  builder: (_, v, _) => FractionallySizedBox(
+                    widthFactor: v.clamp(0.0, 1.0),
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFFFFC93C), hot, Color(0xFFFF3D6E)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.local_fire_department_rounded,
+                        size: 20,
+                        color: widget.ready ? Colors.white : t.textPrimary,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        widget.ready
+                            ? 'TAP TO BLAST!'
+                            : 'BLAST ${widget.charge}/$cap',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8,
+                          color: widget.ready ? Colors.white : t.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TopBar extends StatelessWidget {
   const _TopBar({required this.level, required this.onPause});
   final LevelConfig level;
@@ -410,33 +637,6 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-class _DifficultyPill extends StatelessWidget {
-  const _DifficultyPill({required this.level});
-  final LevelConfig level;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = GameThemeScope.of(context);
-    final difficulty = level.difficulty;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: t.accentFor(difficulty.index),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        level.mode.isStreak
-            ? '🔥 ${difficulty.label.toUpperCase()}'
-            : difficulty.label.toUpperCase(),
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w900,
-        ),
-      ),
-    );
-  }
-}
-
 /// Shows a short message after Undo / Hint when nothing happened.
 void showAssistOutcome(
   BuildContext context,
@@ -450,6 +650,7 @@ void showAssistOutcome(
       'hint' => 'No helpful move found.',
       'quick merge' => 'No matching neighbours to merge right now.',
       'continue' => 'Nothing to continue.',
+      'hammer' => 'The Hammer needs at least two tiles on the board.',
       _ => 'Nothing to undo.',
     },
     AssistOutcome.adSkipped => 'Watch the whole ad to get your $what.',
