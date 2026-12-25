@@ -3,6 +3,7 @@ import '../../../core/persistence/key_value_store.dart';
 class AppSettings {
   const AppSettings({
     this.soundEffects = true,
+    this.voice = true,
     this.music = true,
     this.haptics = true,
     this.themeId = 'pastel_gummy',
@@ -12,6 +13,9 @@ class AppSettings {
   });
 
   final bool soundEffects;
+
+  /// Spoken callouts on great moves, wins and losses.
+  final bool voice;
   final bool music;
   final bool haptics;
   final String themeId;
@@ -25,6 +29,7 @@ class AppSettings {
 
   AppSettings copyWith({
     bool? soundEffects,
+    bool? voice,
     bool? music,
     bool? haptics,
     String? themeId,
@@ -33,6 +38,7 @@ class AppSettings {
     Set<String>? seenTips,
   }) => AppSettings(
     soundEffects: soundEffects ?? this.soundEffects,
+    voice: voice ?? this.voice,
     music: music ?? this.music,
     haptics: haptics ?? this.haptics,
     themeId: themeId ?? this.themeId,
@@ -43,6 +49,7 @@ class AppSettings {
 
   Map<String, dynamic> toJson() => {
     'sfx': soundEffects,
+    'voice': voice,
     'music': music,
     'haptics': haptics,
     'theme': themeId,
@@ -55,6 +62,7 @@ class AppSettings {
       ? const AppSettings()
       : AppSettings(
           soundEffects: j['sfx'] as bool? ?? true,
+          voice: j['voice'] as bool? ?? true,
           music: j['music'] as bool? ?? true,
           haptics: j['haptics'] as bool? ?? true,
           themeId: j['theme'] as String? ?? 'pastel_gummy',

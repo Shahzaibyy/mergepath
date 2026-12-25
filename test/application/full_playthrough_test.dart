@@ -10,13 +10,19 @@ import 'package:merge_path/features/game/presentation/flame/merge_path_game.dart
 import 'package:merge_path/features/game/presentation/flame/tile_component.dart';
 import 'package:merge_path/features/levels/progress_cubit.dart';
 
-/// Plays all 36 levels start to finish through the real GameCubit, with the
-/// Flame board attached and animating, using undo and hint along the way.
+/// Plays world 1 (levels 1-12) of every difficulty plus one level of each
+/// new twist from worlds 2-5, start to finish through the real GameCubit,
+/// with the Flame board attached and animating, using undo and hint along
+/// the way. (Every one of the 180 levels is proven winnable within its
+/// budget by the pure-domain test in mechanics_test.dart.)
 /// Medium and Hard late levels run 300-400 moves, which is where players
 /// saw crashes.
 void main() {
   final levels = [
-    for (final d in Difficulty.values) ...LevelCatalog.levelsFor(d),
+    for (final d in Difficulty.values) ...[
+      ...LevelCatalog.levelsFor(d).take(12),
+      for (final n in [14, 16, 18, 19, 32, 41]) LevelCatalog.level(d, n),
+    ],
     StreakLevels.timeAttack(1),
     StreakLevels.bigBlock(2),
   ];

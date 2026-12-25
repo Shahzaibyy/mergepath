@@ -70,6 +70,7 @@ class _MergePathAppState extends State<MergePathApp> {
               repository: services.settings,
               audio: services.audio,
               haptics: services.haptics,
+              voice: services.voice,
             ),
           ),
           BlocProvider(create: (_) => ProgressCubit(services.progress)),

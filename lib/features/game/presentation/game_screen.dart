@@ -41,6 +41,7 @@ class GameScreen extends StatelessWidget {
         ads: services.ads,
         audio: services.audio,
         haptics: services.haptics,
+        voice: services.voice,
       ),
       child: const _GameView(),
     );
@@ -79,7 +80,11 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _explainFeature());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _explainFeature().then((_) {
+        if (mounted) _cubit.greet();
+      }),
+    );
   }
 
   /// The first time a level brings a new mechanic, a short card explains
@@ -87,13 +92,25 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
   Future<void> _explainFeature() async {
     final g = _cubit.state.game;
     if (!mounted || g.level.mode != GameMode.classic || g.moves > 0) return;
-    final feature = LevelCatalog.schedule[g.level.number - 1];
+    final settings = context.read<SettingsCubit>();
+    // First a guide to the mode itself, once per difficulty.
+    final intro = modeIntro(g.level.difficulty);
+    if (!settings.state.seenTips.contains(intro.key)) {
+      await settings.markTipSeen(intro.key);
+      if (!mounted) return;
+      await _showTip(intro, skippable: true);
+      if (!mounted) return;
+    }
+    final feature = LevelCatalog.twistFor(g.level.number).feature;
     final tip = featureTip(feature);
     if (tip == null) return;
-    final settings = context.read<SettingsCubit>();
     if (settings.state.seenTips.contains(tip.key)) return;
     await settings.markTipSeen(tip.key);
     if (!mounted) return;
+    await _showTip(tip);
+  }
+
+  Future<void> _showTip(FeatureTip tip, {bool skippable = false}) async {
     final t = GameThemeScope.of(context);
     await showGameModal<void>(
       context,
@@ -118,10 +135,21 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 16),
               ChunkyButton(
-                label: 'Got it!',
+                label: skippable ? "Let's go!" : 'Got it!',
                 color: t.success,
                 onPressed: () => Navigator.of(context).pop(),
               ),
+              if (skippable)
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(
+                    'Skip',
+                    style: TextStyle(
+                      color: t.textSecondary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -274,7 +302,9 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                             child: LayoutBuilder(
                               builder: (context, box) {
                                 const chipsH = 48.0;
-                                const hintH = 66.0;
+                                final hintH = g.movesLeft != null
+                                    ? 112.0
+                                    : 66.0;
                                 final side = math.max(
                                   0.0,
                                   math.min(
@@ -320,12 +350,6 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                                               ),
                                             ),
                                             const SizedBox(width: 8),
-                                            if (g.movesLeft != null) ...[
-                                              _MovesLeftChip(
-                                                left: g.movesLeft!,
-                                              ),
-                                              const SizedBox(width: 8),
-                                            ],
                                             BlocSelector<
                                               ProgressCubit,
                                               PlayerProgress,
@@ -349,6 +373,13 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                                         mainAxisAlignment:
                                             MainAxisAlignment.end,
                                         children: [
+                                          if (g.movesLeft != null) ...[
+                                            _MovesBar(
+                                              used: g.moves,
+                                              left: g.movesLeft!,
+                                            ),
+                                            const SizedBox(height: 6),
+                                          ],
                                           SizedBox(
                                             height: 20,
                                             child: FittedBox(
@@ -473,6 +504,8 @@ class _GameViewState extends State<_GameView> with WidgetsBindingObserver {
                           Text(
                             g.level.mode.isStreak
                                 ? 'Moves ${g.moves}'
+                                : g.movesLeft != null
+                                ? 'Best ${formatNumber(s.best)}'
                                 : 'Moves ${g.moves} • Best ${formatNumber(s.best)}',
                             style: TextStyle(
                               color: t.textSecondary,
@@ -536,7 +569,9 @@ String _statusLine(GameViewState s) {
     GoalKind.clearIce => 'Merge right next to the ice to crack it',
     GoalKind.makeTiles =>
       'Make ${l.goalCount} tiles of ${formatTileValue(l.goal)}',
-    GoalKind.reach when l.spike => 'Hard Level: rocks and a tight move budget',
+    GoalKind.reach when l.spike && l.hasMoveLimit =>
+      'Hard Level: rocks and a tight move budget',
+    GoalKind.reach when l.spike => 'Hard Level: rocks block the way',
     GoalKind.reach when l.walls.isNotEmpty =>
       'Rocks block the way. Plan around them',
     GoalKind.reach => 'Merges and combos charge the Blast',
@@ -545,6 +580,35 @@ String _statusLine(GameViewState s) {
 
 /// A one-time explainer for a level mechanic.
 typedef FeatureTip = ({String key, String emoji, String title, String body});
+
+/// The guide shown once before the first level of each difficulty.
+FeatureTip modeIntro(Difficulty d) => switch (d) {
+  Difficulty.easy => (
+    key: 'intro_easy',
+    emoji: '👆',
+    title: 'Easy • 3×3',
+    body:
+        'Drag a tile onto a matching tile to merge them: 2 + 2 = 4, '
+        '4 + 4 = 8. Keep merging until you make the goal tile. No move '
+        'limit, so take your time.',
+  ),
+  Difficulty.medium => (
+    key: 'intro_medium',
+    emoji: '👣',
+    title: 'Medium • 4×4',
+    body:
+        'Reach the goal within the move budget. Moves used and moves left '
+        'are under the board. Finish in fewer moves to earn all 3 stars.',
+  ),
+  Difficulty.hard => (
+    key: 'intro_hard',
+    emoji: '🔥',
+    title: 'Hard • 5×5',
+    body:
+        'A big board and a tight move budget. 1 in 4 new tiles arrives as '
+        'a double (a 4 instead of a 2), so plan where they can land.',
+  ),
+};
 
 FeatureTip? featureTip(LevelFeature f) => switch (f) {
   LevelFeature.classic => null,
@@ -592,10 +656,50 @@ FeatureTip? featureTip(LevelFeature f) => switch (f) {
   LevelFeature.moves => (
     key: 'moves',
     emoji: '👣',
-    title: 'Move Budget',
+    title: 'Tight Budget',
     body:
-        'This level has a limited number of moves. Watch the counter in '
-        'the top right and make every move count.',
+        'Fewer moves than usual on this one. Watch Moves left under the '
+        'board and make every move count.',
+  ),
+  LevelFeature.bigBoard => (
+    key: 'bigBoard',
+    emoji: '🏰',
+    title: 'Bigger Board',
+    body:
+        'More room to plan, more tiles to keep track of. Build your big '
+        'tile in one corner and feed it.',
+  ),
+  LevelFeature.smallBoard => (
+    key: 'smallBoard',
+    emoji: '🔍',
+    title: 'Tight Squeeze',
+    body:
+        'A smaller board than usual. Every cell counts, so merge early and '
+        'keep space open.',
+  ),
+  LevelFeature.crowded => (
+    key: 'crowded',
+    emoji: '🧱',
+    title: 'Crowded Start',
+    body:
+        'The board opens full of tiles. Find the pairs and clear some '
+        'room before the new tiles pile up.',
+  ),
+  LevelFeature.cascadeMix => (
+    key: 'cascadeMix',
+    emoji: '🏔️',
+    title: 'Falling Towers',
+    body:
+        'Tiles fall, and rocks or ice stop them mid-air. Use them as '
+        'shelves to line up chain merges.',
+  ),
+  LevelFeature.makeMany => (
+    key: 'makeMany',
+    emoji: '👑',
+    title: 'Royal Collection',
+    body:
+        'Make the goal tile three times. Each one you create counts, even '
+        'if you merge it again later.',
   ),
 };
 
@@ -1070,27 +1174,59 @@ class _BlocksLeft extends StatelessWidget {
   }
 }
 
-/// Moves left on a move-limited level; turns red for the last three.
-class _MovesLeftChip extends StatelessWidget {
-  const _MovesLeftChip({required this.left});
+/// Moves used and moves left on a move-limited level, right under the
+/// board. Turns amber in the last 5 moves and red in the last 3.
+class _MovesBar extends StatelessWidget {
+  const _MovesBar({required this.used, required this.left});
+  final int used;
   final int left;
 
   @override
   Widget build(BuildContext context) {
     final t = GameThemeScope.of(context);
-    final low = left <= 3;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: low ? t.danger : t.info,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        '$left MOVES',
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w900,
+    final total = used + left;
+    final accent = left <= 3
+        ? t.danger
+        : left <= 5
+        ? t.warning
+        : t.info;
+    return Semantics(
+      label: 'Moves used $used of $total. $left moves left',
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.12),
+          border: Border.all(color: accent, width: 2),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'MOVES USED  $used / $total',
+                  style: TextStyle(
+                    color: t.textPrimary,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$left LEFT',
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.w900,
+                fontSize: 15,
+              ),
+            ),
+          ],
         ),
       ),
     );

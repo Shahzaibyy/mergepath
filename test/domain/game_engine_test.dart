@@ -74,7 +74,7 @@ void main() {
       final b = engine.newGame(level);
       expect(a.board.toValues(), b.board.toValues());
       expect(a.board.size, 4);
-      expect(level.goal, 256);
+      expect(level.goal, 64);
     });
 
     test('always offers a merge on the first turn', () {

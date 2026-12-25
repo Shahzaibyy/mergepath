@@ -33,6 +33,7 @@ class _SplashScreenState extends State<SplashScreen>
     await Future.wait([
       _c.forward(),
       services.audio.preload(),
+      services.voice.init(),
       // Consent + SDK start; capped so a slow network never blocks play.
       services.ads.initialize().timeout(
         const Duration(seconds: 6),

@@ -1,0 +1,36 @@
+voice,file,moment,line
+KING,vo_combo_2_01.ogg,Combo x2 (on screen: NICE!),Nice!
+KING,vo_combo_3_01.ogg,Combo x3 (on screen: GENIUS!),Genius!
+KING,vo_combo_4_01.ogg,Combo x4 (on screen: BRILLIANT!),Brilliant!
+KING,vo_combo_5_01.ogg,Combo x5 (on screen: MASTERMIND!),Mastermind!
+KING,vo_combo_6_01.ogg,Combo x6+ (on screen: UNSTOPPABLE!),Unstoppable!
+KING,vo_smart_01.ogg,New biggest tile on the board,Sharp move!
+KING,vo_smart_02.ogg,New biggest tile on the board,Smart merge!
+KING,vo_smart_03.ogg,New biggest tile on the board,Big brain move!
+KING,vo_smart_04.ogg,New biggest tile on the board,That's how a genius plays!
+KING,vo_smart_05.ogg,New biggest tile on the board,You saw that coming!
+KING,vo_close_01.ogg,Half the goal made: one merge away,Almost there!
+KING,vo_close_02.ogg,Half the goal made: one merge away,One more merge, king!
+KING,vo_close_03.ogg,Half the goal made: one merge away,So close. Finish it!
+KING,vo_moves5_01.ogg,Five moves left,Five moves left. Focus!
+KING,vo_moves5_02.ogg,Five moves left,Five left. Make them count!
+KING,vo_lastmove_01.ogg,One move left,Last move. Make it count!
+KING,vo_blast_01.ogg,Blast fired,Boom!
+SHOW,vo_start_01.ogg,Level starts,Let's go, genius!
+SHOW,vo_start_02.ogg,Level starts,Your move, king.
+SHOW,vo_start_03.ogg,Level starts,Think three moves ahead.
+SHOW,vo_start_04.ogg,Level starts,Show them who's king!
+SHOW,vo_hardstart_01.ogg,Hard Level starts,Hard level. Stay sharp!
+SHOW,vo_hardstart_02.ogg,Hard Level starts,This one is for real geniuses.
+SHOW,vo_win3_01.ogg,Win with 3 stars,Flawless! Pure genius!
+SHOW,vo_win3_02.ogg,Win with 3 stars,Three stars! You're the king!
+SHOW,vo_win3_03.ogg,Win with 3 stars,Perfect! What a mind!
+SHOW,vo_win2_01.ogg,Win with 2 stars,Well played!
+SHOW,vo_win2_02.ogg,Win with 2 stars,Great thinking!
+SHOW,vo_win1_01.ogg,Win with 1 star,Level complete!
+SHOW,vo_win1_02.ogg,Win with 1 star,You did it!
+KING,vo_lose_01.ogg,Level lost,So close! Try again.
+KING,vo_lose_02.ogg,Level lost,Don't give up, champ!
+KING,vo_lose_03.ogg,Level lost,Every king falls once. Rise again!
+SHOW,vo_streak_01.ogg,Streak level unlocked,Streak level unlocked!
+SHOW,vo_world_01.ogg,First level of a new world,New world unlocked. Let's conquer it!

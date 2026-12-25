@@ -5,6 +5,7 @@ import 'package:flame/components.dart';
 import 'package:flame/particles.dart';
 
 import '../../../../core/widgets/widgets.dart' show formatNumber;
+import '../../application/callouts.dart';
 import '../../domain/domain.dart';
 import 'juice.dart';
 import 'merge_path_game.dart';
@@ -729,7 +730,7 @@ class BoardComponent extends PositionComponent
     if (combo >= 2) {
       add(
         ScorePopup(
-          text: combo >= 5 ? 'ON FIRE x$combo' : 'COMBO x$combo',
+          text: '${comboWord(combo)} x$combo',
           position: size / 2,
           color: game.theme.warning,
           fontSize: cellSize * (0.38 + math.min(combo, 6) * 0.03),

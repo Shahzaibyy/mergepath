@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptics_service.dart';
+import '../../../core/services/voice_service.dart';
 import '../../../core/theme/game_theme_config.dart';
 import '../../../core/theme/theme_registry.dart';
 import '../data/settings_repository.dart';
@@ -13,19 +14,23 @@ class SettingsCubit extends Cubit<AppSettings> {
     required this.repository,
     required this.audio,
     required this.haptics,
-  }) : super(repository.load()) {
+    VoiceService? voice,
+  }) : voice = voice ?? NoopVoiceService(),
+       super(repository.load()) {
     _apply(state);
   }
 
   final SettingsRepository repository;
   final AudioService audio;
   final HapticsService haptics;
+  final VoiceService voice;
 
   GameThemeConfig get theme => ThemeRegistry.byId(state.themeId);
 
   void _apply(AppSettings s) {
     audio.sfxEnabled = s.soundEffects;
     haptics.enabled = s.haptics;
+    voice.enabled = s.voice;
   }
 
   Future<void> _update(AppSettings next) async {
@@ -37,6 +42,7 @@ class SettingsCubit extends Cubit<AppSettings> {
 
   Future<void> setSoundEffects(bool v) =>
       _update(state.copyWith(soundEffects: v));
+  Future<void> setVoice(bool v) => _update(state.copyWith(voice: v));
   Future<void> setMusic(bool v) => _update(state.copyWith(music: v));
   Future<void> setHaptics(bool v) => _update(state.copyWith(haptics: v));
   Future<void> selectTheme(String id) => _update(state.copyWith(themeId: id));

@@ -6,8 +6,8 @@ import '../game/domain/domain.dart';
 import '../levels/progress_repository.dart';
 
 /// Difficulty picker on Home: a card showing the current choice that opens
-/// into all three options, each with a board preview, what makes it
-/// different and the stars earned there.
+/// into all three options. Every row shows its board, what makes it
+/// different and the progress there, together.
 class DifficultyDropdown extends StatefulWidget {
   const DifficultyDropdown({
     super.key,
@@ -21,9 +21,9 @@ class DifficultyDropdown extends StatefulWidget {
   final ValueChanged<Difficulty> onChanged;
 
   static String blurb(Difficulty d) => switch (d) {
-    Difficulty.easy => 'Small board, calm spawns. Learn the moves.',
-    Difficulty.medium => 'More room, longer chains. The classic.',
-    Difficulty.hard => 'Big board, 25% double spawns, deepest merges.',
+    Difficulty.easy => 'Small board, calm spawns, no move limit',
+    Difficulty.medium => 'Every level has a move budget',
+    Difficulty.hard => 'Big board, 1 in 4 new tiles is a double',
   };
 
   @override
@@ -94,11 +94,7 @@ class _DifficultyDropdownState extends State<DifficultyDropdown> {
                     excludeSemantics: true,
                     child: InkWell(
                       onTap: () => _pick(o),
-                      child: _Row(
-                        difficulty: o,
-                        progress: widget.progress,
-                        showBlurb: true,
-                      ),
+                      child: _Row(difficulty: o, progress: widget.progress),
                     ),
                   ),
                 ],
@@ -110,16 +106,10 @@ class _DifficultyDropdownState extends State<DifficultyDropdown> {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({
-    required this.difficulty,
-    required this.progress,
-    this.trailing,
-    this.showBlurb = false,
-  });
+  const _Row({required this.difficulty, required this.progress, this.trailing});
   final Difficulty difficulty;
   final PlayerProgress progress;
   final Widget? trailing;
-  final bool showBlurb;
 
   @override
   Widget build(BuildContext context) {
@@ -127,8 +117,9 @@ class _Row extends StatelessWidget {
     final d = difficulty;
     final color = t.accentFor(d.index);
     final max = LevelCatalog.levelsPerDifficulty * 3;
+    final next = progress.currentLevel(d).number;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Row(
         children: [
           _GridPreview(size: d.boardSize, color: color),
@@ -158,12 +149,33 @@ class _Row extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 2),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    DifficultyDropdown.blurb(d),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
                 Text(
-                  showBlurb
-                      ? DifficultyDropdown.blurb(d)
-                      : 'Level ${progress.currentLevel(d).number} next • '
-                            '★ ${progress.starsIn(d)}/$max',
-                  maxLines: 2,
+                  'Level $next next • '
+                  '${LevelCatalog.worldName(next)} • '
+                  '★ ${progress.starsIn(d)}/$max',
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,

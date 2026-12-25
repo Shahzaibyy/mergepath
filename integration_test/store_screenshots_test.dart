@@ -10,10 +10,10 @@ import 'package:merge_path/core/ads/ad_service.dart';
 import 'package:merge_path/core/persistence/key_value_store.dart';
 import 'package:merge_path/core/services/audio_service.dart';
 import 'package:merge_path/core/services/haptics_service.dart';
-import 'package:merge_path/core/widgets/widgets.dart';
 import 'package:merge_path/features/game/application/game_cubit.dart';
 import 'package:merge_path/features/game/domain/domain.dart';
 import 'package:merge_path/features/game/presentation/flame/merge_path_game.dart';
+import 'package:merge_path/features/game/presentation/game_screen.dart';
 import 'package:merge_path/features/levels/progress_repository.dart';
 import 'package:merge_path/features/settings/data/settings_repository.dart';
 
@@ -110,9 +110,7 @@ void main() {
     t
         .state<NavigatorState>(find.byType(Navigator).first)
         .pushNamed(Routes.game, arguments: level);
-    final title = find.text(
-      'LEVEL ${level.number} • GOAL ${formatTileValue(level.goal)}',
-    );
+    final title = find.text(levelTitle(level));
     for (var i = 0; i < 100 && title.evaluate().isEmpty; i++) {
       await frames(t, 100);
     }
@@ -217,6 +215,19 @@ void main() {
     await frames(t, 1500);
     await shoot(t, '05_themes');
   });
+
+  for (final (name, route) in [
+    ('08_home', Routes.home),
+    ('09_shop', Routes.shop),
+    ('10_rescue', Routes.rescue),
+  ]) {
+    testWidgets(name, (t) async {
+      final s = await seeded();
+      await t.pumpWidget(MergePathApp(services: s, initialRoute: route));
+      await frames(t, 2500);
+      await shoot(t, name);
+    });
+  }
 
   testWidgets('06 dark theme', (t) async {
     final s = await seeded(theme: 'dark_casual');

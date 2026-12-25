@@ -113,7 +113,8 @@ void main() {
     expect(find.text('LEVEL MAP'), findsOneWidget);
     expect(find.bySemanticsLabel('Level 1'), findsOneWidget);
     expect(find.bySemanticsLabel('Level 2, locked'), findsOneWidget);
-    expect(find.text('PLAY • Goal 32'), findsOneWidget);
+    expect(find.textContaining('PLAY • '), findsOneWidget);
+    expect(find.text('WORLD 2 • STONE KEEP'), findsOneWidget);
     expect(
       find.bySemanticsLabel(
         RegExp(r'Streak level: Time Attack, locked, 0 of 5'),
@@ -333,7 +334,15 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
+    // First Medium level: a short, skippable guide to the mode.
+    expect(find.text('MEDIUM • 4×4'), findsOneWidget);
+    await tester.tap(find.text('Skip'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('MEDIUM • 4×4'), findsNothing);
     expect(find.text('LEVEL 1 • GOAL 32'), findsOneWidget);
+    expect(find.textContaining('MOVES USED  0 /'), findsOneWidget);
     expect(find.text('UNDO'), findsOneWidget);
     expect(find.text('HINT'), findsOneWidget);
     expect(find.text('QUICK MERGE'), findsOneWidget);

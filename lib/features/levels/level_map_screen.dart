@@ -364,6 +364,16 @@ class _PathMap extends StatelessWidget {
                     ),
                   ),
                 ),
+                for (var world = 1; world < LevelCatalog.worlds; world++)
+                  _WorldBanner.at(
+                    world,
+                    _PathLayout.centre(
+                      world * LevelCatalog.levelsPerWorld,
+                      n,
+                      w,
+                    ).dy,
+                    _PathLayout.spacing,
+                  ),
                 for (final l in levels)
                   _positioned(
                     _PathLayout.centre(l.number - 1, n, w),
@@ -388,6 +398,50 @@ class _PathMap extends StatelessWidget {
     width: _LevelNode.width,
     child: child,
   );
+}
+
+/// "World 2 · Stone Keep" between the last level of one world and the
+/// first of the next.
+class _WorldBanner extends StatelessWidget {
+  const _WorldBanner(this.world);
+
+  /// Banner for 0-based [world], centred half a step below [firstNodeY].
+  static Widget at(int world, double firstNodeY, double spacing) => Positioned(
+    left: 0,
+    right: 0,
+    top: firstNodeY + spacing / 2 - 16,
+    child: Center(child: _WorldBanner(world)),
+  );
+
+  final int world;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GameThemeScope.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: t.warning,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x33000000),
+            blurRadius: 6,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Text(
+        'WORLD ${world + 1} • ${LevelCatalog.worldNames[world].toUpperCase()}',
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w900,
+          fontSize: 12,
+          letterSpacing: 0.6,
+        ),
+      ),
+    );
+  }
 }
 
 /// The road: solid up to the last completed level, dashed beyond it.
@@ -615,12 +669,19 @@ class _BreatheState extends State<_Breathe>
 String mapLabel(LevelConfig level) {
   final goal = formatTileValue(level.goal);
   if (level.spike) return '🔥 HARD • $goal';
+  final feature = LevelCatalog.twistFor(level.number).feature;
   if (level.gravity) return '⬇ Cascade • $goal';
   return switch (level.goalKind) {
     GoalKind.clearIce => '🧊 Clear the ice',
     GoalKind.makeTiles => 'Make ${level.goalCount}× $goal',
-    GoalKind.reach when level.hasMoveLimit => '👣 $goal in ${level.moveLimit}',
-    GoalKind.reach when level.walls.isNotEmpty => '🪨 Goal $goal',
-    GoalKind.reach => 'Goal $goal',
+    GoalKind.reach => switch (feature) {
+      LevelFeature.moves when level.hasMoveLimit =>
+        '👣 $goal in ${level.moveLimit}',
+      LevelFeature.bigBoard || LevelFeature.smallBoard =>
+        '${level.boardSize}×${level.boardSize} • $goal',
+      LevelFeature.crowded => '🧱 Crowded • $goal',
+      _ when level.walls.isNotEmpty => '🪨 Goal $goal',
+      _ => 'Goal $goal',
+    },
   };
 }

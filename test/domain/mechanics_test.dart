@@ -72,7 +72,7 @@ void main() {
     });
 
     test('assist: no doubles off a move budget, spawns beside a match', () {
-      final level = LevelCatalog.level(Difficulty.hard, 1);
+      final level = LevelCatalog.level(Difficulty.hard, 1).withMoveLimit(0);
       expect(
         GameEngine.newBag(SeededRandom(3), level, true).every((m) => m == 1),
         isTrue,
@@ -283,7 +283,7 @@ void main() {
         for (final l in LevelCatalog.levelsFor(d)) {
           if (!l.hasMoveLimit) continue;
           expect(
-            LevelCatalog.solverMoves[l.id],
+            LevelCatalog.solverMovesFor(l.id),
             lessThanOrEqualTo(l.moveLimit),
             reason: l.id,
           );
@@ -291,7 +291,7 @@ void main() {
       }
     });
 
-    test('Hard Levels are 5 and 10, followed by an easier level', () {
+    test('Hard Levels are 5 and 10 of every world, then a breather', () {
       for (final d in Difficulty.values) {
         final ls = LevelCatalog.levelsFor(d);
         expect(
@@ -299,11 +299,12 @@ void main() {
             for (final l in ls)
               if (l.spike) l.number,
           ],
-          [5, 10],
+          [
+            for (var w = 0; w < 5; w++) ...[w * 12 + 5, w * 12 + 10],
+          ],
         );
-        // The breather has no rocks and no move budget.
+        // The breather after each world's second Hard Level has no rocks.
         expect(ls[10].walls, isEmpty);
-        expect(ls[10].hasMoveLimit, isFalse);
       }
     });
   });

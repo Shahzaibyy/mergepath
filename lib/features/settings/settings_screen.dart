@@ -40,6 +40,13 @@ class SettingsScreen extends StatelessWidget {
                         onChanged: c.setSoundEffects,
                       ),
                       _SwitchRow(
+                        icon: Icons.record_voice_over_rounded,
+                        color: const Color(0xFFE0153A),
+                        label: 'Voice Callouts',
+                        value: s.voice,
+                        onChanged: c.setVoice,
+                      ),
+                      _SwitchRow(
                         icon: Icons.music_note_rounded,
                         color: t.info,
                         label: 'Background Music',

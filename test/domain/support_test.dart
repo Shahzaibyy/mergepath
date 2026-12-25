@@ -35,85 +35,61 @@ void main() {
   });
 
   group('LevelCatalog', () {
-    test('targets start at 32 and double every level', () {
-      expect(LevelCatalog.level(Difficulty.easy, 1).goal, 32);
-      expect(LevelCatalog.level(Difficulty.easy, 2).goal, 64);
-      expect(LevelCatalog.level(Difficulty.easy, 3).goal, 128);
-      expect(LevelCatalog.level(Difficulty.easy, 4).goal, 256);
-      expect(LevelCatalog.level(Difficulty.easy, 5).goal, 512);
-      expect(LevelCatalog.level(Difficulty.easy, 1).boardSize, 3);
-      expect(LevelCatalog.level(Difficulty.medium, 4).boardSize, 4);
-      expect(LevelCatalog.level(Difficulty.hard, 12).goal, 65536);
-      expect(LevelCatalog.level(Difficulty.hard, 12).boardSize, 5);
-      expect(LevelCatalog.levelsFor(Difficulty.easy), hasLength(12));
+    test('60 levels per difficulty in 5 worlds, goals stay small', () {
       for (final d in Difficulty.values) {
         final levels = LevelCatalog.levelsFor(d);
-        for (var i = 1; i < levels.length; i++) {
-          // "Make 2 tiles" levels ask for two tiles of half the goal.
-          int goalOf(LevelConfig l) =>
-              l.goalKind == GoalKind.makeTiles ? l.goal * l.goalCount : l.goal;
-          expect(goalOf(levels[i]), goalOf(levels[i - 1]) * 2);
-        }
-      }
-    });
-
-    test('doublings stay within what each board can hold', () {
-      const cap = {
-        Difficulty.easy: 6,
-        Difficulty.medium: 7,
-        Difficulty.hard: 6,
-      };
-      for (final d in Difficulty.values) {
-        var prev = 0;
-        for (final l in LevelCatalog.levelsFor(d)) {
-          // spawnBase is a power of two, at least 2.
-          expect(l.spawnBase >= 2, isTrue, reason: l.id);
-          expect(l.spawnBase & (l.spawnBase - 1), 0, reason: l.id);
-          final goal = l.goalKind == GoalKind.makeTiles
-              ? l.goal * l.goalCount
-              : l.goal;
+        expect(levels, hasLength(60));
+        for (final l in levels) {
+          // Numbers never balloon: spawns are 2s and 4s, goals 8-256.
+          expect(l.spawnBase, 2, reason: l.id);
+          expect(l.goal, inInclusiveRange(8, 256), reason: l.id);
           expect(l.spawnBase << l.doublings, l.goal, reason: l.id);
-          expect(l.spawnBase <= goal, isTrue, reason: l.id);
-          // Level n's goal is 2^(n+4), so at most n+3 doublings from a 2.
-          expect(l.doublings, lessThanOrEqualTo(l.number + 3), reason: l.id);
-          expect(l.doublings, lessThanOrEqualTo(cap[d]!), reason: l.id);
-          // The sawtooth: level 11 (after a Hard Level) and rock levels
-          // dip; otherwise depth only grows.
-          final feature = LevelCatalog.schedule[l.number - 1];
-          final dips =
-              l.number == 11 ||
-              l.goalKind == GoalKind.makeTiles ||
-              feature == LevelFeature.rocks ||
-              feature == LevelFeature.spike ||
-              feature == LevelFeature.cascade;
-          if (!dips) {
-            expect(l.doublings, greaterThanOrEqualTo(prev - 1), reason: l.id);
-          }
-          prev = l.doublings;
+          expect(l.boardSize, inInclusiveRange(3, 6), reason: l.id);
         }
       }
-      for (var n = 1; n <= LevelCatalog.levelsPerDifficulty; n++) {
-        final e = LevelCatalog.level(Difficulty.easy, n);
-        final m = LevelCatalog.level(Difficulty.medium, n);
-        final h = LevelCatalog.level(Difficulty.hard, n);
-        // Easy is never deeper than the others...
-        expect(e.doublings <= m.doublings, isTrue, reason: 'level $n');
-        expect(e.doublings <= h.doublings, isTrue, reason: 'level $n');
-        // ...and no level is a marathon: typical length stays under 300.
-        for (final l in [e, m, h]) {
-          expect(LevelCatalog.parFor(l), lessThan(300), reason: l.id);
+      expect(LevelCatalog.level(Difficulty.easy, 1).boardSize, 3);
+      expect(LevelCatalog.level(Difficulty.medium, 4).boardSize, 4);
+      expect(LevelCatalog.level(Difficulty.hard, 12).boardSize, 5);
+      expect(LevelCatalog.worldName(1), 'Royal Garden');
+      expect(LevelCatalog.worldName(60), 'Crown Summit');
+    });
+
+    test('every world mixes at least five different twists', () {
+      for (var w = 0; w < LevelCatalog.worlds; w++) {
+        final kinds = {
+          for (var i = 1; i <= LevelCatalog.levelsPerWorld; i++)
+            LevelCatalog.twistFor(w * LevelCatalog.levelsPerWorld + i).feature,
+        };
+        expect(kinds.length, greaterThanOrEqualTo(5), reason: 'world $w');
+      }
+    });
+
+    test('Easy has no move budget; Medium and Hard always do', () {
+      for (final d in Difficulty.values) {
+        for (final l in LevelCatalog.levelsFor(d)) {
+          expect(l.hasMoveLimit, d != Difficulty.easy, reason: l.id);
         }
       }
     });
 
-    test('every level has a par for stars', () {
+    test('ice never sits on a rock, and every ice level has ice', () {
       for (final d in Difficulty.values) {
         for (final l in LevelCatalog.levelsFor(d)) {
-          expect(
-            LevelCatalog.medianMoves[d]!.containsKey(l.doublings),
-            isTrue,
-            reason: l.id,
-          );
+          if (l.goalKind != GoalKind.clearIce) continue;
+          final ice = l.walls.entries.where((e) => Wall.isIce(e.value));
+          expect(ice, isNotEmpty, reason: l.id);
+          for (final e in ice) {
+            expect(e.value, greaterThanOrEqualTo(2), reason: l.id);
+          }
+        }
+      }
+    });
+
+    test('every level is in the solver table and none is a marathon', () {
+      for (final d in Difficulty.values) {
+        for (final l in LevelCatalog.levelsFor(d)) {
+          expect(LevelCatalog.solverMovesFor(l.id), isNotNull, reason: l.id);
+          expect(LevelCatalog.parFor(l), lessThan(300), reason: l.id);
         }
       }
     });

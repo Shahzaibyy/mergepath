@@ -7,11 +7,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/ads/ad_service.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptics_service.dart';
+import '../../../core/services/voice_service.dart';
 import '../../economy/economy.dart';
 import '../../leaderboard/data/score_repository.dart';
 import '../../levels/progress_cubit.dart';
 import '../data/game_session_repository.dart';
 import '../domain/domain.dart';
+import 'callouts.dart';
 
 /// Instructions for the Flame layer. The cubit decides *what* happened; the
 /// Flame board decides *how* it looks.
@@ -216,11 +218,14 @@ class GameCubit extends Cubit<GameViewState> {
     required this.ads,
     required this.audio,
     required this.haptics,
+    VoiceService? voice,
     this.engine = const GameEngine(),
     this.solver = const HintSolver(),
     this.policy = const AssistPolicy(),
-  }) : super(_initial(level, sessions, scores, engine, progress)) {
+  }) : voice = voice ?? NoopVoiceService(),
+       super(_initial(level, sessions, scores, engine, progress)) {
     clock.value = state.game.timeLeftMs ?? 0;
+    _coach.reset(biggest: state.game.board.maxValue);
   }
 
   final GameSessionRepository sessions;
@@ -229,7 +234,9 @@ class GameCubit extends Cubit<GameViewState> {
   final AdService ads;
   final AudioService audio;
   final HapticsService haptics;
+  final VoiceService voice;
   final GameEngine engine;
+  final CalloutCoach _coach = CalloutCoach();
   final HintSolver solver;
   final AssistPolicy policy;
 
@@ -370,6 +377,25 @@ class GameCubit extends Cubit<GameViewState> {
     }
   }
 
+  /// A short hype line as a fresh attempt begins (called by the screen
+  /// once any intro card is closed). Hard Levels and the first level of a
+  /// new world always get one; other levels every other time.
+  void greet() {
+    final g = state.game;
+    if (isClosed || g.moves > 0 || g.status != GameStatus.playing) return;
+    final l = g.level;
+    if (l.mode != GameMode.classic) {
+      voice.say('vo_hardstart');
+    } else if (l.spike) {
+      voice.say('vo_hardstart');
+    } else if (l.number > 1 &&
+        (l.number - 1) % LevelCatalog.levelsPerWorld == 0) {
+      voice.say('vo_world');
+    } else if (l.number.isOdd) {
+      voice.say('vo_start');
+    }
+  }
+
   // ---- Moves -------------------------------------------------------------
 
   Future<void> move(Move move) async {
@@ -404,6 +430,18 @@ class GameCubit extends Cubit<GameViewState> {
         if (mergedValue == 0) {
           audio.play(Sfx.move);
           unawaited(haptics.play(HapticCue.slide));
+        }
+        if (next.status == GameStatus.playing) {
+          final cue = _coach.afterMove(
+            mergedValue: mergedValue,
+            combo: combo,
+            goal: next.level.goal,
+            reachGoal:
+                next.level.goalKind == GoalKind.reach &&
+                next.level.mode != GameMode.bigBlock,
+            movesLeft: next.movesLeft,
+          );
+          if (cue != null) voice.say(cue);
         }
         _emitQuotes(next);
         await _afterMove(next);
@@ -463,6 +501,7 @@ class GameCubit extends Cubit<GameViewState> {
         audio.play(Sfx.win);
         unawaited(haptics.play(HapticCue.win));
         unawaited(progress.noteBlast());
+        voice.say('vo_blast');
         _emitQuotes(next);
         await _afterMove(next);
         return AssistOutcome.done;
@@ -602,6 +641,7 @@ class GameCubit extends Cubit<GameViewState> {
         if (isClosed) return;
         _send(CelebrateWin(burst.take(Economy.burstCoinCap).toList()));
         audio.play(Sfx.win);
+        voice.say('vo_win${stars.clamp(1, 3)}');
         unawaited(haptics.play(HapticCue.win));
         emit(
           state.copyWith(
@@ -628,6 +668,7 @@ class GameCubit extends Cubit<GameViewState> {
         final rank = await _recordScore(game, won: false);
         if (isClosed) return;
         audio.play(Sfx.lose);
+        voice.say('vo_lose');
         unawaited(haptics.play(HapticCue.lose));
         emit(
           state.copyWith(
@@ -789,6 +830,7 @@ class GameCubit extends Cubit<GameViewState> {
       assist: progress.state.needsAssist(state.game.level),
     );
     emit(state.copyWith(paused: false, hammerArmed: false, clearResult: true));
+    _coach.reset(biggest: g.board.maxValue);
     _emitQuotes(g);
     _send(SyncBoard(g.board));
     _lastSecond = -1;
